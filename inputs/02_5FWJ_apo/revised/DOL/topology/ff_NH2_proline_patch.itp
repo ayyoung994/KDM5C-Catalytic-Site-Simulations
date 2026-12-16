@@ -1,0 +1,4 @@
+; Local CHARMM36 terminal-proline correction by analogy
+; THR463(NH2)-PRO464(N)
+[ dihedraltypes ]
+NH2 CT1 C N 9 0.000000 0.000000 1

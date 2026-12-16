@@ -1,0 +1,73 @@
+;
+;	File 'topol_7frag_neutral.top' was generated
+;	By user: unknown (1000)
+;	On host: DESKTOP-9BMF7U8
+;	At date: Tue Oct 27 15:48:37 2026
+;
+;	This is a standalone topology file
+;
+;	Created by:
+;	                    :-) GROMACS - gmx pdb2gmx, 2025.3 (-:
+;	
+;	Executable:   /opt/gromacs-2025.3/bin/gmx
+;	Data prefix:  /opt/gromacs-2025.3
+;	Working dir:  /home/cau/md_revision/5FWJ_apo_MMK/apo_fragment_fix
+;	Command line:
+;	  gmx pdb2gmx -f 5fwj_apo_7fragments.pdb -o 5fwj_apo_7frag_neutral.gro -p topol_7frag_neutral.top -i posre_7frag_neutral.itp -ff charmm36-jul2022 -water tip3p -chainsep ter -merge no -ter -ignh
+;	Force field was read from current directory or a relative path - path added.
+;
+
+; Include forcefield parameters
+#include "./charmm36-jul2022.ff/forcefield.itp"
+#include "dol.prm"
+#include "ff_NH2_proline_patch.itp"
+
+; Include chain topologies
+#include "topol_7frag_neutral_Protein_chain_A.itp"
+#include "topol_7frag_neutral_Protein_chain_A2.itp"
+#include "topol_7frag_neutral_Protein_chain_A3.itp"
+#include "topol_7frag_neutral_Protein_chain_B.itp"
+#include "topol_7frag_neutral_Protein_chain_B2.itp"
+#include "topol_7frag_neutral_Protein_chain_B3.itp"
+#include "topol_7frag_neutral_Protein_chain_B4.itp"
+
+
+; DOL ligand
+#include "dol.itp"
+
+#ifdef POSRES_LIG
+#include "posre_DOL_heavy.itp"
+#endif
+
+; Include water topology
+#include "./charmm36-jul2022.ff/tip3p.itp"
+
+#ifdef POSRES_WATER
+; Position restraint for each water oxygen
+[ position_restraints ]
+;  i funct       fcx        fcy        fcz
+   1    1       1000       1000       1000
+#endif
+
+; Include topology for ions
+#include "./charmm36-jul2022.ff/ions.itp"
+
+[ system ]
+; Name
+5FWJ seven-fragment DOL complex (unsolvated) in water
+
+[ molecules ]
+; Compound        #mols
+Protein_chain_A     1
+Protein_chain_A2     1
+Protein_chain_A3     1
+Protein_chain_B     1
+Protein_chain_B2     1
+Protein_chain_B3     1
+Protein_chain_B4     1
+DOL                  1
+
+
+SOL         41254
+NA               156
+CL               127
