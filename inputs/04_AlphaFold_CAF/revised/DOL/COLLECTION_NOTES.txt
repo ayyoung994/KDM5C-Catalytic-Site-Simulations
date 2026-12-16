@@ -1,0 +1,25 @@
+GH-08 retrospective collection
+
+Missing required files:
+
+Missing optional files:
+Rep_1/tc.ndx
+Rep_1/md_rep1_60.mdp
+Rep_2/tc.ndx
+Rep_2/md_rep2_60.mdp
+Rep_3/tc.ndx
+Rep_3/md_rep3_60.mdp
+
+Replica review items:
+
+Preparation provenance notes:
+rep2: separate em.mdp not recovered
+rep2: separate ions.mdp not recovered
+rep3: separate em.mdp not recovered
+rep3: separate ions.mdp not recovered
+
+External force-field references:
+6
+
+Force-field distribution not bundled.
+Production TPR binaries not bundled.
