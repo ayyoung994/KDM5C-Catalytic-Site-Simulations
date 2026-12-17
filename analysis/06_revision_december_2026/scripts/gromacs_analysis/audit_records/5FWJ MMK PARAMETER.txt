@@ -1,0 +1,731 @@
+# STEP 4C — 5FWJ MMK PARAMETER AND PATCH AUDIT
+# Read-only inspection
+# ============================================================
+
+BASE="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+OUT="$HOME/MMK_workflow_inventory"
+
+(
+    cd "$BASE" || exit 1
+
+    echo "========================================"
+    echo "1. LOCAL FORCE-FIELD PATCH"
+    echo "========================================"
+
+    cat ff_NH2_proline_patch.itp
+
+    echo ""
+    echo "=== PATCH INCLUDE ==="
+
+    grep -n -B 4 -A 4 \
+        'ff_NH2_proline_patch' \
+        topol_apo_MMK_015M_patch.top
+
+    echo ""
+    echo "=== FINAL MOLECULE COUNTS ==="
+
+    tail -n 20 topol_apo_MMK_015M_patch.top
+
+    echo ""
+    echo "========================================"
+    echo "2. ORIGINAL REPLICA 1 MDP FILES"
+    echo "========================================"
+
+    for FILE in \
+        ../em.mdp \
+        ../nvt_rep1.mdp \
+        ../npt_rep1.mdp \
+        ../md_rep1.mdp
+    do
+
+        echo ""
+        echo "=== $FILE ==="
+        [ -f "$FILE" ] && cat "$FILE"
+
+    done
+
+    echo ""
+    echo "========================================"
+    echo "3. REPLICA 2 AND 3 MDP FILES"
+echo "=== AUDIT COMPLETE ==="ter_and_patch_audit.txt"on|ref[-_]t|nsteps'
+========================================
+1. LOCAL FORCE-FIELD PATCH
+========================================
+; Local CHARMM36 terminal-proline correction by analogy
+; THR463(NH2)-PRO464(N)
+[ dihedraltypes ]
+NH2 CT1 C N 9 0.000000 0.000000 1
+
+=== PATCH INCLUDE ===
+19-
+20-; Include forcefield parameters
+21-#include "./charmm36-jul2022.ff/forcefield.itp"
+22-#include "mmk.prm"
+23:#include "ff_NH2_proline_patch.itp"
+24-
+25-; Include chain topologies
+26-#include "topol_7frag_neutral_Protein_chain_A.itp"
+27-#include "topol_7frag_neutral_Protein_chain_A2.itp"
+
+=== FINAL MOLECULE COUNTS ===
+; Include topology for ions
+#include "./charmm36-jul2022.ff/ions.itp"
+
+[ system ]
+; Name
+Protein in water
+
+[ molecules ]
+; Compound        #mols
+Protein_chain_A     1
+Protein_chain_A2     1
+Protein_chain_A3     1
+Protein_chain_B     1
+Protein_chain_B2     1
+Protein_chain_B3     1
+Protein_chain_B4     1
+MMK                  1
+SOL         41253
+NA               156
+CL               127
+
+========================================
+2. ORIGINAL REPLICA 1 MDP FILES
+========================================
+
+=== ../em.mdp ===
+; EM
+integrator       = steep
+nsteps           = 50000        ; max EM steps (no real ps here)
+emtol            = 1000.0       ; stop when max force < 1000 kJ/mol/nm
+emstep           = 0.01
+
+; === Position restraints ===
+; POSRES     = protein posre.itp
+; POSRES_LIG = ligand posre_DOL.itp
+; define = -DPOSRES -DPOSRES_LIG
+
+; === Nonbonded (CHARMM36/TIP3P style) ===
+cutoff-scheme    = Verlet
+nstlist          = 20
+rlist            = 2.0
+
+coulombtype      = PME          ; back to PME now system is neutral
+rcoulomb         = 2.0
+
+vdwtype          = Cut-off
+vdw-modifier     = Potential-switch
+rvdw-switch      = 1.0
+rvdw             = 2.0
+
+pbc              = xyz
+
+; === Constraints ===
+; match what you'll use in MD (often h-bonds for CHARMM)
+constraints      = h-bonds
+=== ../nvt_rep1.mdp ===
+; =================== NVT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps
+
+; Start fresh from EM (no velocities yet)
+continuation            = no
+gen_vel                 = yes
+gen_temp                = 300
+gen_seed                = 11111          ; change per replica if needed
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_mmk.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; No barostat in NVT
+pcoupl                  = no
+
+; Nonbonded / PME (CHARMM36-like)
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps / frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== ../npt_rep1.mdp ===
+; =================== NPT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps total (use 50000 for 100 ps)
+
+; Start from NVT checkpoint (do NOT re-generate velocities)
+continuation            = yes
+gen_vel                 = no
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_DOL.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat (match tc.ndx names exactly)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat (robust for short NPT)
+pcoupl                  = C-rescale
+pcoupltype              = isotropic
+tau-p                   = 2.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5        ; TIP3P water
+refcoord-scaling        = com
+
+; Nonbonded
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps/frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== ../md_rep1.mdp ===
+; =================== PRODUCTION MD ===================
+integrator              = md
+dt                      = 0.002               ; 2 fs
+nsteps                  = 30000000     ; 60 ns (0.002 ps * 30,000,000)
+
+; Continue from NPT (use npt.gro / npt.cpt)
+continuation            = yes
+gen_vel                 = no
+
+; Thermostat (tc.ndx must have these)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat for production
+pcoupl                  = Parrinello-Rahman
+pcoupltype              = isotropic
+tau-p                   = 5.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5
+refcoord-scaling        = com
+
+; Nonbonded / PME
+cutoff-scheme           = Verlet
+nstlist                 = 100              ; GROMACS was auto-changing to 100 anyway
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC, COM removal
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 5000            ; 10 ps / frame  → 6000 frames for 60 ns
+compressed-x-precision  = 1000
+nstenergy               = 1000            ; 2 ps
+nstlog                  = 1000
+nstcalcenergy           = 100
+
+; IMPORTANT: no position restraints in production
+; (leave 'define' empty or remove it)
+; define                =
+========================================
+3. REPLICA 2 AND 3 MDP FILES
+========================================
+
+=== rep2/nvt_rep2.mdp ===
+; =================== NVT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps
+
+; Start fresh from EM (no velocities yet)
+continuation            = no
+gen_vel                 = yes
+gen_temp                = 300
+gen_seed                =  22222          ; change per replica if needed
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_mmk.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; No barostat in NVT
+pcoupl                  = no
+
+; Nonbonded / PME (CHARMM36-like)
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps / frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== rep2/npt_rep2.mdp ===
+; =================== NPT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps total (use 50000 for 100 ps)
+
+; Start from NVT checkpoint (do NOT re-generate velocities)
+continuation            = yes
+gen_vel                 = no
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_DOL.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat (match tc.ndx names exactly)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat (robust for short NPT)
+pcoupl                  = C-rescale
+pcoupltype              = isotropic
+tau-p                   = 2.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5        ; TIP3P water
+refcoord-scaling        = com
+
+; Nonbonded
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps/frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== rep2/md_rep2.mdp ===
+; =================== PRODUCTION MD ===================
+integrator              = md
+dt                      = 0.002               ; 2 fs
+nsteps                  = 30000000     ; 60 ns (0.002 ps * 30,000,000)
+
+; Continue from NPT (use npt.gro / npt.cpt)
+continuation            = yes
+gen_vel                 = no
+
+; Thermostat (tc.ndx must have these)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat for production
+pcoupl                  = Parrinello-Rahman
+pcoupltype              = isotropic
+tau-p                   = 5.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5
+refcoord-scaling        = com
+
+; Nonbonded / PME
+cutoff-scheme           = Verlet
+nstlist                 = 100              ; GROMACS was auto-changing to 100 anyway
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC, COM removal
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 5000            ; 10 ps / frame  → 6000 frames for 60 ns
+compressed-x-precision  = 1000
+nstenergy               = 1000            ; 2 ps
+nstlog                  = 1000
+nstcalcenergy           = 100
+
+; IMPORTANT: no position restraints in production
+; (leave 'define' empty or remove it)
+; define                =
+=== rep3/nvt_rep3.mdp ===
+; =================== NVT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps
+
+; Start fresh from EM (no velocities yet)
+continuation            = no
+gen_vel                 = yes
+gen_temp                = 300
+gen_seed                =   33333          ; change per replica if needed
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_mmk.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; No barostat in NVT
+pcoupl                  = no
+
+; Nonbonded / PME (CHARMM36-like)
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps / frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== rep3/npt_rep3.mdp ===
+; =================== NPT (replica-1) ===================
+; Integrator & length
+integrator              = md
+dt                      = 0.002          ; 2 fs
+nsteps                  = 100000         ; 200 ps total (use 50000 for 100 ps)
+
+; Start from NVT checkpoint (do NOT re-generate velocities)
+continuation            = yes
+gen_vel                 = no
+
+; === Position restraints (protein + ligand) ===
+; POSRES      -> protein posre.itp
+; POSRES_LIG  -> ligand posre_DOL.itp
+define                  = -DPOSRES -DPOSRES_LIG
+
+; Thermostat (match tc.ndx names exactly)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat (robust for short NPT)
+pcoupl                  = C-rescale
+pcoupltype              = isotropic
+tau-p                   = 2.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5        ; TIP3P water
+refcoord-scaling        = com
+
+; Nonbonded
+cutoff-scheme           = Verlet
+nstlist                 = 20
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC & COM
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 1000          ; 2 ps/frame
+compressed-x-precision  = 1000
+nstenergy               = 1000
+nstlog                  = 1000
+nstcalcenergy           = 100
+=== rep3/md_rep3.mdp ===
+; =================== PRODUCTION MD ===================
+integrator              = md
+dt                      = 0.002               ; 2 fs
+nsteps                  = 30000000     ; 60 ns (0.002 ps * 30,000,000)
+
+; Continue from NPT (use npt.gro / npt.cpt)
+continuation            = yes
+gen_vel                 = no
+
+; Thermostat (tc.ndx must have these)
+tcoupl                  = V-rescale
+tc-grps                 = Protein_MMK  Water_and_ions
+tau-t                   = 0.5           0.5
+ref-t                   = 300           300
+
+; Barostat for production
+pcoupl                  = Parrinello-Rahman
+pcoupltype              = isotropic
+tau-p                   = 5.0
+ref-p                   = 1.0
+compressibility         = 4.5e-5
+refcoord-scaling        = com
+
+; Nonbonded / PME
+cutoff-scheme           = Verlet
+nstlist                 = 100              ; GROMACS was auto-changing to 100 anyway
+rlist                   = 1.2
+coulombtype             = PME
+rcoulomb                = 1.2
+fourierspacing          = 0.12
+pme-order               = 4
+ewald-rtol              = 1e-5
+vdwtype                 = Cut-off
+vdw-modifier            = Potential-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = No
+
+; Constraints
+constraints             = h-bonds
+constraint-algorithm    = lincs
+lincs-order             = 4
+lincs-iter              = 2
+
+; PBC, COM removal
+pbc                     = xyz
+comm-mode               = Linear
+nstcomm                 = 100
+comm-grps               = System
+
+; Output
+nstxout                 = 0
+nstvout                 = 0
+nstfout                 = 0
+nstxout-compressed      = 5000            ; 10 ps / frame  → 6000 frames for 60 ns
+compressed-x-precision  = 1000
+nstenergy               = 1000            ; 2 ps
+nstlog                  = 1000
+nstcalcenergy           = 100
+
+; IMPORTANT: no position restraints in production
+; (leave 'define' empty or remove it)
+; define                =
+========================================
+4. EFFECTIVE NVT SETTINGS FROM TPR
+========================================
+
+=== nvt_rep1_7frag_015M.tpr ===
+   nsteps                         = 100000
+   ld-seed                        = -268639529
+   continuation                   = false
+   ref-t:         300         300
+
+=== rep2/nvt_rep2_7frag_015M.tpr ===
+   nsteps                         = 100000
+   ld-seed                        = 1575181311
+   continuation                   = false
+   ref-t:         300         300
+
+=== rep3/nvt_rep3_7frag_015M.tpr ===
+   nsteps                         = 100000
+   ld-seed                        = -542644230
+   continuation                   = false
+   ref-t:         300         300
+
+=== AUDIT COMPLETE ===

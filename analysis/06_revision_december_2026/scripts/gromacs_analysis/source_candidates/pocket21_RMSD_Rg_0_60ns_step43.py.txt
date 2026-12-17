@@ -1,0 +1,348 @@
+from pathlib import Path
+import csv
+import io
+import re
+import struct
+import subprocess
+import numpy as np
+
+# ============================================================
+# STEP 43B/C — Pocket21 RMSD and mass-weighted Rg, 0–60 ns
+# Six systems x three replicas
+# No changes to original trajectories or topology files.
+# Small outputs only under <WINDOWS_SIM_BACKUP_ROOT>/...
+# ============================================================
+
+PILOT_ONLY = True  # Set False after reviewing the 5FWJ-MMK Rep1 pilot.
+
+H = Path('<MD_REVISION_ROOT>')
+D = Path('<REANALYSIS_ROOT>')
+OUT = D / '43BC_Pocket21_RMSD_Rg_0_60ns'
+
+FWJ = H / '5FWJ_apo_MMK/apo_fragment_fix/analysis_3rep'
+FD = H / '5FWJ_apo_DOL_corrected/analysis_3rep'
+PAF = H / 'PAF_MMK/analysis_3rep'
+CAF = H / 'CAF_MMK/analysis_3rep'
+
+JRES = list(range(468, 554)) + list(range(570, 635))
+PRES = [440, 442, 443, 495, 496, 501, 503, 510, 511, 512,
+        514, 515, 516, 517, 522, 524, 532, 534, 602, 614, 616]
+SYSTEMS = ['5FWJ-MMK', 'PAF-MMK', 'CAF-MMK',
+           '5FWJ-DOL', 'PAF-DOL', 'CAF-DOL']
+
+
+def read_groups(path):
+    groups, current = {}, None
+    for line in path.read_text(errors='replace').splitlines():
+        s = line.split(';')[0].strip()
+        if s.startswith('[') and s.endswith(']'):
+            current = s[1:-1].strip()
+            groups[current] = []
+        elif current is not None and s:
+            groups[current].extend(map(int, s.split()))
+    return groups
+
+
+def atoms_from_structure(path):
+    result = []
+    if path.suffix.lower() == '.pdb':
+        for line in path.read_text(errors='replace').splitlines():
+            if line.startswith('ENDMDL'):
+                break
+            if line.startswith(('ATOM  ', 'HETATM')):
+                result.append((int(line[22:26]), line[17:20].strip(),
+                               line[12:16].strip()))
+    elif path.suffix.lower() == '.gro':
+        with path.open(errors='replace') as f:
+            f.readline()
+            n = int(f.readline())
+            for _ in range(n):
+                line = f.readline()
+                if not line:
+                    raise ValueError('Incomplete GRO file')
+                result.append((int(line[:5]), line[5:10].strip(),
+                               line[10:15].strip()))
+    else:
+        raise ValueError('Expected GRO/PDB metadata: ' + str(path))
+    return result
+
+
+def xtc_count(path):
+    with path.open('rb') as f:
+        raw = f.read(8)
+    if len(raw) != 8:
+        raise ValueError('Incomplete XTC header')
+    magic, count = struct.unpack('>ii', raw)
+    if magic != 1995:
+        raise ValueError('Not a valid XTC file')
+    return count
+
+
+def validate_ca(rows, ids, expected):
+    if len(ids) != len(expected) or len(set(ids)) != len(ids):
+        raise ValueError('Unexpected or duplicate C-alpha indices')
+    mapping = {}
+    for i in ids:
+        if not (1 <= i <= len(rows)):
+            raise ValueError('CA index out of bounds')
+        resid, _, name = rows[i - 1]
+        if name != 'CA' or resid in mapping:
+            raise ValueError('Not a unique CA-per-residue selection')
+        mapping[resid] = i
+    if set(mapping) != set(expected):
+        raise ValueError('CA residue definition differs')
+    return [mapping[r] for r in expected]
+
+
+def heavy_atom(name):
+    return not re.sub(r'^\d+', '', name.upper()).startswith('H')
+
+
+def get_config(system, rep):
+    fwj_ref = FWJ / 'rep1/frame0_protein.pdb'
+    paf_ref = PAF / 'rep1/frame0_protein.pdb'
+    caf_ref = CAF / 'rep1/md_rep1_protein_analysis.tpr'
+    if system == '5FWJ-MMK':
+        return dict(ref=fwj_ref, meta=fwj_ref,
+                    xtc=FWJ / f'rep{rep}/md_rep{rep}_protein_nojump.xtc',
+                    heavy_index=FWJ / 'pocket_ligand/pocket_consensus21_protein.ndx',
+                    heavy_group='Pocket_Consensus21_Heavy', mass_source=fwj_ref)
+    if system == '5FWJ-DOL':
+        return dict(ref=fwj_ref,
+                    meta=D / f'40Q_5FWJ_DOL/rep{rep}/protein_topology.gro',
+                    xtc=FD / f'rep{rep}/md_rep{rep}_protein_only_nojump.xtc',
+                    heavy_index=FD / 'fwj_apo_dol_pocket21_SER495_harmonized.ndx',
+                    heavy_group='Pocket21_heavy_S495', mass_source=fwj_ref)
+    if system == 'PAF-MMK':
+        return dict(ref=paf_ref, meta=paf_ref,
+                    xtc=PAF / f'rep{rep}/md_rep{rep}_protein_nojump.xtc',
+                    mass_source=paf_ref)
+    if system == 'CAF-MMK':
+        return dict(ref=caf_ref,
+                    meta=D / f'41E_CAF_MMK_RMSF/rep{rep}/protein_topology_audit.gro',
+                    xtc=CAF / f'rep{rep}/md_rep{rep}_protein_nojump.xtc',
+                    mass_source=caf_ref)
+    if system == 'PAF-DOL':
+        root = (Path('<SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60') if rep == 1
+                else Path(f'<SIM_BACKUP_ROOT>/PAF_DOL/Rep_{rep}'))
+        return dict(ref=paf_ref,
+                    meta=D / f'41I_PAF_DOL_RMSF/rep{rep}/protein_topology_audit.gro',
+                    xtc=root / 'md_0_60_center.xtc',
+                    mass_source=root / f'md_rep{rep}_60_protein.tpr')
+    if system == 'CAF-DOL':
+        root = (Path('<MD_ROOT>/CAF_DOL/Rep_1a') if rep == 1
+                else Path(f'<SIM_BACKUP_ROOT>/CAF_DOL/Rep_{rep}'))
+        return dict(ref=caf_ref,
+                    meta=D / f'41J_CAF_DOL_RMSF/rep{rep}/protein_topology_audit.gro',
+                    xtc=root / 'md_0_60_center.xtc',
+                    mass_source=root / f'md_rep{rep}_60_protein.tpr')
+    raise ValueError(system)
+
+
+def ndx_group(name, ids):
+    lines = [f'[ {name} ]']
+    for i in range(0, len(ids), 15):
+        lines.append(' '.join(map(str, ids[i:i+15])))
+    return '\n'.join(lines)
+
+
+def put_new_or_same(path, content):
+    if path.exists():
+        if path.read_text() != content:
+            raise ValueError('Existing file has different contents: ' + str(path))
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def run_gmx(cmd, stdin, logfile, work):
+    proc = subprocess.run(cmd, input=stdin, text=True, capture_output=True, cwd=work)
+    logfile.write_text(
+        'COMMAND:\n' + ' '.join(cmd) + '\n\nSTDOUT:\n' + proc.stdout
+        + '\nSTDERR:\n' + proc.stderr)
+    if proc.returncode != 0:
+        raise RuntimeError('GROMACS failed; inspect ' + str(logfile)
+                           + '\n' + proc.stderr[-650:])
+
+
+def read_series(path, mincols=2):
+    data = np.loadtxt(path, comments=('#', '@'), ndmin=2)
+    if data.shape[1] < mincols or len(data) < 500:
+        raise ValueError(f'Unexpected time series dimensions: {data.shape}')
+    t, y = data[:, 0], data[:, 1]
+    if not np.all(np.isfinite(data)) or np.any(y < 0):
+        raise ValueError('Nonfinite/negative series value')
+    if not (abs(t[0]) <= .03 and abs(t[-1] - 60) <= .03):
+        raise ValueError(f'Full 0–60 ns not covered: {t[0]} to {t[-1]}')
+    if np.any(np.diff(t) <= 0):
+        raise ValueError('Time not strictly increasing')
+    return t, y
+
+
+def csv_text(header, rows):
+    f = io.StringIO(newline='')
+    writer = csv.writer(f)
+    writer.writerow(header)
+    writer.writerows(rows)
+    return f.getvalue()
+
+
+# ============================================================
+# 1. AUDIT EVERY RELEVANT ATOM SELECTION BEFORE CALCULATING
+# ============================================================
+print('=== STEP 43B/C: POCKET21 RMSD + Rg, 0–60 ns ===')
+print('Mode:', 'PILOT (5FWJ-MMK Rep1)' if PILOT_ONLY else 'ALL 18 REPLICAS')
+
+selected = ([('5FWJ-MMK', 1)] if PILOT_ONLY else
+            [(s, r) for s in SYSTEMS for r in (1, 2, 3)])
+
+audit = {}
+for system, rep in selected:
+    cfg = get_config(system, rep)
+    ndx = (D / '42B_Pocket21_RMSF_pilot/5FWJ_MMK_rep1/pocket21_jmjc_fit.ndx'
+           if (system, rep) == ('5FWJ-MMK', 1) else
+           D / '42C_Pocket21_RMSF_6systems' / system.replace('-', '_')
+           / f'rep{rep}/pocket21_jmjc_fit.ndx')
+    required = [cfg['ref'], cfg['meta'], cfg['xtc'], cfg['mass_source'], ndx]
+    if 'heavy_index' in cfg:
+        required.append(cfg['heavy_index'])
+    for p in required:
+        if not p.is_file():
+            raise FileNotFoundError(p)
+    rows = atoms_from_structure(cfg['meta'])
+    if xtc_count(cfg['xtc']) != len(rows):
+        raise ValueError(f'{system} rep{rep}: XTC/reference atom count mismatch')
+    g = read_groups(ndx)
+    fit = validate_ca(rows, g['JmjC_Fit151_CA'], JRES)
+    pocket = validate_ca(rows, g['Pocket21_CA'], PRES)
+    if 'heavy_index' in cfg:
+        heavy = read_groups(cfg['heavy_index'])[cfg['heavy_group']]
+    else:
+        heavy = [i for i, (r, _, name) in enumerate(rows, 1)
+                 if r in PRES and heavy_atom(name)]
+    if len(heavy) != 178 or len(set(heavy)) != 178:
+        raise ValueError(f'{system} rep{rep}: heavy-atom count is {len(heavy)}, not 178')
+    if any(not (1 <= i <= len(rows)) for i in heavy):
+        raise ValueError('Pocket heavy atom index out of bounds')
+    signature = sorted(rows[i-1] for i in heavy)
+    if not all(r in PRES and heavy_atom(name) for r, _, name in signature):
+        raise ValueError('Pocket heavy-atom identity check failed')
+    if {r for r, _, _ in signature} != set(PRES):
+        raise ValueError('Heavy selection has missing pocket residues')
+    if cfg['ref'].suffix.lower() in ('.pdb', '.gro'):
+        reference_rows = atoms_from_structure(cfg['ref'])
+        if len(reference_rows) != len(rows):
+            raise ValueError(f'{system} rep{rep}: reference atom count differs')
+        if any(reference_rows[i-1] != rows[i-1] for i in set(fit+pocket+heavy)):
+            raise ValueError(f'{system} rep{rep}: reference atom identity mismatch')
+    audit[(system, rep)] = (cfg, fit, pocket, heavy, signature)
+    print(f'AUDIT PASS {system} Rep{rep}: '
+          f'{len(rows)} protein atoms; 151 fit CA; 21 pocket CA; 178 heavy')
+
+# Exact atom identities must agree within each receptor model.
+for model in ('5FWJ', 'PAF', 'CAF'):
+    items = [(key, data[4]) for key, data in audit.items() if key[0].startswith(model + '-')]
+    if len(items) > 1 and any(sig != items[0][1] for _, sig in items[1:]):
+        raise ValueError(f'{model}: heavy-atom identities differ among MMK/DOL replicas')
+# Strict cross-system identity check for comparable 178-heavy-atom Rg.
+first_key = next(iter(audit))
+first_signature = audit[first_key][4]
+for key, data in audit.items():
+    if data[4] != first_signature:
+        missing = sorted(set(first_signature) - set(data[4]))
+        extra = sorted(set(data[4]) - set(first_signature))
+        raise ValueError(f'Heavy-atom composition differs: {key} vs {first_key}; '
+                         f'missing={missing[:8]}, extra={extra[:8]}. '
+                         'Do not compare heavy-atom Rg until harmonized.')
+print('Pre-calculation atom validation: PASS')
+
+# ============================================================
+# 2. GROMACS RMSD & Rg FOR 0–60 ns (NO NEW LARGE XTC)
+# ============================================================
+results = {}
+for (system, rep), (cfg, fit, pocket, heavy, sig) in audit.items():
+    print('\n' + '=' * 60)
+    print(f'{system} REPLICA {rep}')
+    print('=' * 60)
+    work = OUT / system.replace('-', '_') / f'rep{rep}'
+    work.mkdir(parents=True, exist_ok=True)
+    ndx = work / 'pocket21_ca_heavy_fit151.ndx'
+    put_new_or_same(ndx,
+        ndx_group('JmjC_Fit151_CA', fit) + '\n\n'
+        + ndx_group('Pocket21_CA', pocket) + '\n\n'
+        + ndx_group('Pocket21_Heavy', heavy) + '\n')
+
+    rmsd = work / 'pocket21_CA_RMSD_0_60ns.xvg'
+    if not rmsd.exists():
+        pending = work / 'pocket_rmsd_pending.xvg'
+        if pending.exists():
+            raise RuntimeError('Inspect pending RMSD file: ' + str(pending))
+        cmd = ['gmx', 'rms', '-s', str(cfg['ref']), '-f', str(cfg['xtc']),
+               '-n', str(ndx), '-o', str(pending),
+               '-fit', 'rot+trans', '-nomw', '-nopbc',
+               '-b', '0', '-e', '60000', '-tu', 'ns', '-xvg', 'none']
+        run_gmx(cmd, 'JmjC_Fit151_CA\nPocket21_CA\n',
+                work / 'gmx_rmsd.log', work)
+        read_series(pending)
+        pending.rename(rmsd)
+    tr, yr = read_series(rmsd)
+    print(f'Pocket21 RMSD: {len(yr)} frames, mean {yr.mean():.6f} nm')
+
+    rg = work / 'pocket21_heavy_mass_Rg_0_60ns.xvg'
+    if not rg.exists():
+        pending = work / 'pocket_rg_pending.xvg'
+        if pending.exists():
+            raise RuntimeError('Inspect pending Rg file: ' + str(pending))
+        cmd = ['gmx', 'gyrate', '-s', str(cfg['mass_source']),
+               '-f', str(cfg['xtc']), '-n', str(ndx),
+               '-sel', 'group "Pocket21_Heavy"', '-mode', 'mass',
+               '-o', str(pending), '-b', '0', '-e', '60000',
+               '-tu', 'ns', '-xvg', 'none']
+        run_gmx(cmd, '', work / 'gmx_rg.log', work)
+        read_series(pending)
+        pending.rename(rg)
+    tg, yg = read_series(rg)
+    if len(tr) != len(tg) or not np.allclose(tr, tg, atol=.002, rtol=0):
+        raise ValueError('Pocket RMSD/Rg time axes do not match')
+    if np.max(yg) > 3.0:
+        raise ValueError(f'Large pocket Rg detected ({yg.max():.3f} nm); inspect PBC')
+    print(f'Pocket21 Rg:   {len(yg)} frames, mean {yg.mean():.6f} nm')
+    print('Rg mass source:', cfg['mass_source'])
+    if cfg['mass_source'].suffix.lower() != '.tpr':
+        print('  NOTE: Non-TPR mass inference; confirm mass assignment for publication.')
+
+    put_new_or_same(work / 'pocket21_RMSD_Rg_timeseries_0_60ns.csv',
+        csv_text(['Time_ns', 'Pocket21_CA_RMSD_nm', 'Pocket21_heavy_mass_Rg_nm'],
+                 zip(tr, yr, yg)))
+    results[(system, rep)] = (float(yr.mean()), float(yg.mean()))
+    print('STATUS: PASS')
+
+# ============================================================
+# 3. REPLICA MEANS AND BETWEEN-REPLICA SD
+# ============================================================
+summary_rows = []
+for system in SYSTEMS:
+    arr = [results[(system, rep)] for rep in (1, 2, 3)
+           if (system, rep) in results]
+    if len(arr) != 3:
+        continue
+    arr = np.asarray(arr)
+    m = arr.mean(axis=0)
+    sd = arr.std(axis=0, ddof=1)
+    summary_rows.append([system, *arr[:, 0], m[0], sd[0],
+                         *arr[:, 1], m[1], sd[1]])
+    print(f'\n{system}: RMSD {m[0]:.6f} ± {sd[0]:.6f} nm; '
+          f'Rg {m[1]:.6f} ± {sd[1]:.6f} nm (between replicas)')
+
+if summary_rows:
+    put_new_or_same(OUT / 'Pocket21_0_60ns_three_replica_summary.csv',
+        csv_text(['System', 'RMSD_Rep1_nm', 'RMSD_Rep2_nm', 'RMSD_Rep3_nm',
+                  'RMSD_mean_nm', 'RMSD_between_replica_SD_nm',
+                  'Rg_Rep1_nm', 'Rg_Rep2_nm', 'Rg_Rep3_nm',
+                  'Rg_mean_nm', 'Rg_between_replica_SD_nm'], summary_rows))
+
+print('\n=== STEP 43B/C COMPLETE ===')
+print(f'Validated and calculated replicas: {len(results)}/{len(selected)}')
+print('Full window: 0–60 ns (including summary statistics).')
+print('Original trajectories unchanged.')
+print('Outputs:', OUT)

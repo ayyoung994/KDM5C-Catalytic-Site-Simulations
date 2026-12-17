@@ -1,0 +1,467 @@
+# STEP 4A — RECOVER 5FWJ APO–MMK SIMULATION COMMANDS
+# Corrected seven-fragment system
+# Read-only inspection
+# ============================================================
+
+BASE="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+OUT="$HOME/MMK_workflow_inventory"
+
+mkdir -p "$OUT"
+
+(
+    cd "$BASE" || exit 1
+
+    LOGS=(
+        "pdb2gmx_neutral.log"
+        "em_7frag_015M.log"
+        "nvt_rep1_7frag_015M.log"
+        "npt_rep1_7frag_015M.log"
+        "md_rep1_7frag_015M.log"
+        "rep2/nvt_rep2_7frag_015M.log"
+        "rep2/npt_rep2_7frag_015M.log"
+        "rep2/md_rep2_7frag_015M.log"
+        "rep3/nvt_rep3_7frag_015M.log"
+        "rep3/npt_rep3_7frag_015M.log"
+        "rep3/md_rep3_7frag_015M.log"
+    )
+
+    for LOG in "${LOGS[@]}"; do
+
+        echo ""
+        echo "========================================"
+        echo "FILE: $LOG"
+        echo "========================================"
+
+        if [ ! -f "$LOG" ]; then
+            echo "FILE NOT FOUND"
+            continue
+        fi
+
+        echo "--- COMMAND LINE ---"
+        grep -i -m 1 -A 3 "Command line:" "$LOG"
+
+        echo ""
+        echo "--- SIMULATION SETTINGS ---"
+        grep -E '^[[:space:]]*(integrator|dt|nsteps|init-step|continuation|gen-vel|gen-seed|ld-seed|tcoupl|pcoupl|ref-t|ref-p|constraints)[[:space:]]*=' "$LOG" \
+            | head -n 30
+
+        echo ""
+        echo "--- COMPLETION RECORD ---"
+echo "=== AUDIT COMPLETE ==="tion_command_audit.txt"inates|converged to Fmax|Fatal error' "$LOG" \
+
+========================================
+FILE: pdb2gmx_neutral.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx pdb2gmx -f 5fwj_apo_7fragments.pdb -o 5fwj_apo_7frag_neutral.gro -p topol_7frag_neutral.top -i posre_7frag_neutral.itp -ff charmm36-jul2022 -water tip3p -chainsep ter -merge no -ter -ignh
+
+Opening force field file ./charmm36-jul2022.ff/aminoacids.r2b
+
+--- SIMULATION SETTINGS ---
+
+--- COMPLETION RECORD ---
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: em_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm em_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme cpu
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = steep
+   dt                             = 0.001
+   nsteps                         = 50000
+   init-step                      = 0
+   ld-seed                        = -270561285
+   tcoupl                         = No
+   pcoupl                         = No
+   continuation                   = false
+
+--- COMPLETION RECORD ---
+Steepest Descents converged to Fmax < 1000 in 1844 steps
+Finished mdrun on rank 0 Tue Oct 27 17:07:17 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: nvt_rep1_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm nvt_rep1_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = -268639529
+   tcoupl                         = V-rescale
+   pcoupl                         = No
+   continuation                   = false
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Tue Oct 27 17:19:36 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: npt_rep1_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm npt_rep1_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = -33572916
+   tcoupl                         = V-rescale
+   pcoupl                         = C-rescale
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Tue Oct 27 17:31:00 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: md_rep1_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm md_rep1_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on -cpt 15
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 30000000
+   init-step                      = 0
+   ld-seed                        = -419573073
+   tcoupl                         = V-rescale
+   pcoupl                         = Parrinello-Rahman
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Wed Nov  4 17:05:51 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep2/nvt_rep2_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm nvt_rep2_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = 1575181311
+   tcoupl                         = V-rescale
+   pcoupl                         = No
+   continuation                   = false
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Mon Nov  9 11:05:18 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep2/npt_rep2_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm npt_rep2_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = -1209049345
+   tcoupl                         = V-rescale
+   pcoupl                         = C-rescale
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Mon Nov  9 11:12:26 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep2/md_rep2_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm md_rep2_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on -cpt 15
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 30000000
+   init-step                      = 0
+   ld-seed                        = 1542053631
+   tcoupl                         = V-rescale
+   pcoupl                         = Parrinello-Rahman
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Mon Nov  9 21:52:47 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep3/nvt_rep3_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm nvt_rep3_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = -542644230
+   tcoupl                         = V-rescale
+   pcoupl                         = No
+   continuation                   = false
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Mon Nov  9 22:00:55 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep3/npt_rep3_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm npt_rep3_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 100000
+   init-step                      = 0
+   ld-seed                        = -444599397
+   tcoupl                         = V-rescale
+   pcoupl                         = C-rescale
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Mon Nov  9 22:07:30 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+========================================
+FILE: rep3/md_rep3_7frag_015M.log
+========================================
+--- COMMAND LINE ---
+Command line:
+  gmx mdrun -deffnm md_rep3_7frag_015M -v -ntmpi 1 -ntomp 20 -nb gpu -pme gpu -pin on -cpt 15
+
+GROMACS version:     2025.3
+
+--- SIMULATION SETTINGS ---
+   integrator                     = md
+   dt                             = 0.002
+   nsteps                         = 30000000
+   init-step                      = 0
+   ld-seed                        = -673795
+   tcoupl                         = V-rescale
+   pcoupl                         = Parrinello-Rahman
+   continuation                   = true
+
+--- COMPLETION RECORD ---
+Finished mdrun on rank 0 Tue Nov 10 08:37:44 2026
+
+--- LINCS WARNING COUNT ---
+0
+
+=== AUDIT COMPLETE ===
+
+
+# STEP 4B — CORRECTED 5FWJ MMK INPUT INVENTORY
+# ============================================================
+
+BASE="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+OUT="$HOME/MMK_workflow_inventory"
+
+(
+    cd "$BASE" || exit 1
+
+    find . -maxdepth 2 \
+        \( -type d \( \
+            -name "*.ff" -o \
+            -name "analysis*" -o \
+            -name "mmgbsa*" \
+        \) -prune \) -o \
+        \( -type f \( \
+            -iname "*.pdb" -o \
+            -iname "*.gro" -o \
+            -iname "*.top" -o \
+            -iname "*.itp" -o \
+            -iname "*.ndx" -o \
+            -iname "*.mdp" -o \
+            -iname "*.mol2" -o \
+            -iname "*.str" -o \
+            -iname "*.prm" \
+        \) -print \) | sort
+
+) | tee "$OUT/5FWJ_MMK_corrected_input_inventory.txt"
+
+echo ""
+echo "=== INVENTORY COMPLETE ==="
+./5fwj_apo_7frag_neutral.gro
+./5fwj_apo_7frag_processed.gro
+./5fwj_apo_7fragments.pdb
+./apo_MMK_7frag_box.gro
+./apo_MMK_7frag_combined.gro
+./apo_MMK_7frag_ions_015M.gro
+./apo_MMK_7frag_solv.gro
+./em_7frag_015M.gro
+./ff_NH2_proline_patch.itp
+./hbond.ndx
+./index_7frag_015M.ndx
+./ions_only.mdp
+./md_rep1_7frag_015M.gro
+./mdout.mdp
+./mmk.itp
+./mmk.prm
+./npt_rep1_7frag_015M.gro
+./nvt_rep1_7frag_015M.gro
+./posre_7frag_Protein_chain_A.itp
+./posre_7frag_Protein_chain_A2.itp
+./posre_7frag_Protein_chain_A3.itp
+./posre_7frag_Protein_chain_B.itp
+./posre_7frag_Protein_chain_B2.itp
+./posre_7frag_Protein_chain_B3.itp
+./posre_7frag_Protein_chain_B4.itp
+./posre_7frag_neutral_Protein_chain_A.itp
+./posre_7frag_neutral_Protein_chain_A2.itp
+./posre_7frag_neutral_Protein_chain_A3.itp
+./posre_7frag_neutral_Protein_chain_B.itp
+./posre_7frag_neutral_Protein_chain_B2.itp
+./posre_7frag_neutral_Protein_chain_B3.itp
+./posre_7frag_neutral_Protein_chain_B4.itp
+./posre_mmk.itp
+./rep2/em_7frag_015M.gro
+./rep2/ff_NH2_proline_patch.itp
+./rep2/index_7frag_015M.ndx
+./rep2/md_rep2.mdp
+./rep2/md_rep2_7frag_015M.gro
+./rep2/md_rep2_mdout.mdp
+./rep2/mmk.itp
+./rep2/mmk.prm
+./rep2/npt_rep2.mdp
+./rep2/npt_rep2_7frag_015M.gro
+./rep2/npt_rep2_mdout.mdp
+./rep2/nvt_rep2.mdp
+./rep2/nvt_rep2_7frag_015M.gro
+./rep2/nvt_rep2_mdout.mdp
+./rep2/posre_7frag_neutral_Protein_chain_A.itp
+./rep2/posre_7frag_neutral_Protein_chain_A2.itp
+./rep2/posre_7frag_neutral_Protein_chain_A3.itp
+./rep2/posre_7frag_neutral_Protein_chain_B.itp
+./rep2/posre_7frag_neutral_Protein_chain_B2.itp
+./rep2/posre_7frag_neutral_Protein_chain_B3.itp
+./rep2/posre_7frag_neutral_Protein_chain_B4.itp
+./rep2/posre_mmk.itp
+./rep2/topol_7frag_neutral_Protein_chain_A.itp
+./rep2/topol_7frag_neutral_Protein_chain_A2.itp
+./rep2/topol_7frag_neutral_Protein_chain_A3.itp
+./rep2/topol_7frag_neutral_Protein_chain_B.itp
+./rep2/topol_7frag_neutral_Protein_chain_B2.itp
+./rep2/topol_7frag_neutral_Protein_chain_B3.itp
+./rep2/topol_7frag_neutral_Protein_chain_B4.itp
+./rep2/topol_apo_MMK_015M_patch.top
+./rep3/em_7frag_015M.gro
+./rep3/ff_NH2_proline_patch.itp
+./rep3/index_7frag_015M.ndx
+./rep3/md_rep3.mdp
+./rep3/md_rep3_7frag_015M.gro
+./rep3/md_rep3_mdout.mdp
+./rep3/mmk.itp
+./rep3/mmk.prm
+./rep3/npt_rep3.mdp
+./rep3/npt_rep3_7frag_015M.gro
+./rep3/npt_rep3_mdout.mdp
+./rep3/nvt_rep3.mdp
+./rep3/nvt_rep3_7frag_015M.gro
+./rep3/nvt_rep3_mdout.mdp
+./rep3/posre_7frag_neutral_Protein_chain_A.itp
+./rep3/posre_7frag_neutral_Protein_chain_A2.itp
+./rep3/posre_7frag_neutral_Protein_chain_A3.itp
+./rep3/posre_7frag_neutral_Protein_chain_B.itp
+./rep3/posre_7frag_neutral_Protein_chain_B2.itp
+./rep3/posre_7frag_neutral_Protein_chain_B3.itp
+./rep3/posre_7frag_neutral_Protein_chain_B4.itp
+./rep3/posre_mmk.itp
+./rep3/topol_7frag_neutral_Protein_chain_A.itp
+./rep3/topol_7frag_neutral_Protein_chain_A2.itp
+./rep3/topol_7frag_neutral_Protein_chain_A3.itp
+./rep3/topol_7frag_neutral_Protein_chain_B.itp
+./rep3/topol_7frag_neutral_Protein_chain_B2.itp
+./rep3/topol_7frag_neutral_Protein_chain_B3.itp
+./rep3/topol_7frag_neutral_Protein_chain_B4.itp
+./rep3/topol_apo_MMK_015M_patch.top
+./topol_7frag.top
+./topol_7frag_Protein_chain_A.itp
+./topol_7frag_Protein_chain_A2.itp
+./topol_7frag_Protein_chain_A3.itp
+./topol_7frag_Protein_chain_B.itp
+./topol_7frag_Protein_chain_B2.itp
+./topol_7frag_Protein_chain_B3.itp
+./topol_7frag_Protein_chain_B4.itp
+./topol_7frag_neutral.top
+./topol_7frag_neutral_Protein_chain_A.itp
+./topol_7frag_neutral_Protein_chain_A2.itp
+./topol_7frag_neutral_Protein_chain_A3.itp
+./topol_7frag_neutral_Protein_chain_B.itp
+./topol_7frag_neutral_Protein_chain_B2.itp
+./topol_7frag_neutral_Protein_chain_B3.itp
+./topol_7frag_neutral_Protein_chain_B4.itp
+./topol_apo_MMK_015M.top
+./topol_apo_MMK_015M_patch.top
+./topol_apo_MMK_7frag.top
+./topol_apo_MMK_preion_backup.top
+
+=== INVENTORY COMPLETE ===

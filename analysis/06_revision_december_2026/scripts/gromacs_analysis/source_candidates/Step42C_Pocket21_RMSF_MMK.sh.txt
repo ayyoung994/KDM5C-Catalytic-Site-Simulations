@@ -1,0 +1,614 @@
+#!/usr/bin/env bash
+set -euo pipefail
+python3 - "$@" <<'PY'
+from pathlib import Path
+import subprocess
+import struct
+import csv
+import io
+import argparse
+import numpy as np
+
+# ============================================================
+# STEP 42C — MMK — THREE-SYSTEM JmjC-ALIGNED POCKET21 RMSF
+#
+# 3 systems × 3 replicas | default 20–60 ns; optional 0–60 ns
+# Fit: matched151 JmjC CA
+# Measure: harmonized Pocket21 CA (SER495 included)
+#
+# Reuse validated 42B pilot for 5FWJ-MMK Rep1 (20–60 ns only)
+# Only small new outputs on D:
+# No original data overwritten
+# ============================================================
+
+H = Path("<MD_REVISION_ROOT>")
+D = Path("<REANALYSIS_ROOT>")
+
+FWJ = H / "5FWJ_apo_MMK/apo_fragment_fix/analysis_3rep"
+PAF = H / "PAF_MMK/analysis_3rep"
+CAF = H / "CAF_MMK/analysis_3rep"
+
+LIGAND = "MMK"
+parser = argparse.ArgumentParser(description="Step 42C — MMK Pocket21 RMSF")
+parser.add_argument("--window", choices=["20-60", "0-60"], default="20-60",
+                    help="Analysis interval in ns (default: original 20-60)")
+parser.add_argument("--domain-csv-dir", type=Path, default=None,
+                    help="Directory containing verified same-window JmjC per-residue CSVs; names: SYSTEM_LIGAND_JmjC_RMSF.csv (e.g. 5FWJ_MMK_JmjC_RMSF.csv)")
+args = parser.parse_args()
+START_NS = int(args.window.split("-")[0])
+END_NS = 60
+START_PS = START_NS * 1000
+END_PS = END_NS * 1000
+BEGIN_PS = str(max(0, START_PS - 1))
+END_BOUND_PS = str(END_PS + 1)
+WINDOW_TAG = f"{START_NS}_{END_NS}"
+OUT = D / f"42C_Pocket21_RMSF_{LIGAND}_{WINDOW_TAG}ns"
+
+PILOT = (
+    D / "42B_Pocket21_RMSF_pilot/5FWJ_MMK_rep1/"
+    "pocket21_rmsf_5FWJ_MMK_rep1_20_60.xvg"
+)
+
+JRES = list(range(468, 554)) + list(range(570, 635))
+
+PRES = [
+    440, 442, 443, 495, 496, 501, 503,
+    510, 511, 512, 514, 515, 516, 517,
+    522, 524, 532, 534, 602, 614, 616
+]
+
+SYSTEMS = [
+    "5FWJ-MMK", "PAF-MMK", "CAF-MMK"
+]
+
+DOMAIN_CSV = {
+    "5FWJ-MMK": D / "41A_5FWJ_MMK_RMSF/5FWJ_MMK_RMSF_41A_per_residue.csv",
+    "PAF-MMK": D / "41D_PAF_MMK_RMSF/PAF_MMK_RMSF_41D_per_residue.csv",
+    "CAF-MMK": D / "41E_CAF_MMK_RMSF/CAF_MMK_RMSF_41E_per_residue.csv",
+}
+
+assert len(JRES) == 151 and len(PRES) == 21
+
+
+def groups(path):
+    result, current = {}, None
+    for line in path.read_text(errors="replace").splitlines():
+        s = line.split(";")[0].strip()
+        if s.startswith("[") and s.endswith("]"):
+            current = s[1:-1].strip()
+            result[current] = []
+        elif current is not None and s:
+            result[current].extend(map(int, s.split()))
+    return result
+
+
+def atoms_from_structure(path):
+    result = []
+
+    if path.suffix.lower() == ".pdb":
+        for line in path.read_text(errors="replace").splitlines():
+            if line.startswith("ENDMDL"):
+                break
+            if line.startswith(("ATOM  ", "HETATM")):
+                result.append((
+                    int(line[22:26]),
+                    line[12:16].strip(),
+                    line[17:20].strip()
+                ))
+
+    elif path.suffix.lower() == ".gro":
+        with path.open(errors="replace") as f:
+            f.readline()
+            n = int(f.readline())
+            for _ in range(n):
+                line = f.readline()
+                result.append((
+                    int(line[:5]),
+                    line[10:15].strip(),
+                    line[5:10].strip()
+                ))
+    else:
+        raise ValueError("Unsupported structure: " + str(path))
+
+    return result
+
+
+def xtc_natoms(path):
+    with path.open("rb") as f:
+        raw = f.read(8)
+
+    if len(raw) != 8:
+        raise ValueError("Incomplete XTC header")
+
+    magic, n = struct.unpack(">ii", raw)
+    if magic != 1995:
+        raise ValueError("Invalid XTC magic")
+
+    return n
+
+
+def select_ca(rows, expected, ids=None):
+    if ids is None:
+        ids = [
+            i for i, (r, atom, _) in enumerate(rows, 1)
+            if r in expected and atom == "CA"
+        ]
+
+    if len(ids) != len(expected) or len(set(ids)) != len(ids):
+        raise ValueError("Selection count or uniqueness mismatch")
+
+    mapping = {}
+    for i in ids:
+        if not 1 <= i <= len(rows):
+            raise ValueError("Index out of range")
+
+        resid, name, _ = rows[i - 1]
+        if name != "CA" or resid in mapping:
+            raise ValueError("Non-CA or duplicate residue")
+
+        mapping[resid] = i
+
+    if set(mapping) != set(expected):
+        raise ValueError(
+            f"Residue mismatch; missing="
+            f"{sorted(set(expected)-set(mapping))}"
+        )
+
+    return [mapping[r] for r in expected]
+
+
+def format_index(fit, pocket):
+    def block(name, ids):
+        lines = [f"[ {name} ]"]
+        for i in range(0, len(ids), 15):
+            lines.append(" ".join(map(str, ids[i:i+15])))
+        return "\n".join(lines)
+
+    return (
+        block("JmjC_Fit151_CA", fit)
+        + "\n\n"
+        + block("Pocket21_CA", pocket)
+        + "\n"
+    )
+
+
+def write_unchanged_or_new(path, content):
+    if path.exists():
+        if path.read_text() != content:
+            raise ValueError(f"Existing file differs: {path}")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def run_gmx(cmd, answers, log, work):
+    result = subprocess.run(
+        cmd,
+        input=answers,
+        text=True,
+        capture_output=True,
+        cwd=work
+    )
+
+    log.write_text(
+        "COMMAND:\n" + " ".join(cmd)
+        + "\n\nSTDOUT:\n" + result.stdout
+        + "\nSTDERR:\n" + result.stderr
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"GROMACS failed; inspect {log}\n"
+            + result.stderr[-700:]
+        )
+
+
+def read_rmsf(path):
+    data = np.loadtxt(path, comments=("#", "@"))
+
+    if data.shape != (21, 2):
+        raise ValueError(f"Incorrect RMSF shape: {data.shape}")
+
+    if not np.allclose(
+        data[:, 0], PRES, atol=0.001, rtol=0
+    ):
+        raise ValueError("Pocket21 residue numbering mismatch")
+
+    if not np.all(np.isfinite(data)) or np.any(data[:, 1] < 0):
+        raise ValueError("Invalid RMSF values")
+
+    return data[:, 1]
+
+
+def csv_text(header, rows):
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(header)
+    writer.writerows(rows)
+    return stream.getvalue()
+
+
+def get_config(system, rep):
+    fwj_ref = FWJ / "rep1/frame0_protein.pdb"
+
+    if system == "5FWJ-MMK":
+        return dict(
+            ref=fwj_ref, meta=fwj_ref, refmeta=fwj_ref,
+            xtc=FWJ / f"rep{rep}/md_rep{rep}_protein_nojump.xtc",
+            ndx=FWJ / "jmjc_chainB.ndx",
+            group="JmjC_ChainB_CA",
+            pocketndx=FWJ / "pocket_ligand/pocket_consensus21_protein.ndx",
+            pocketgroup="Pocket_Consensus21_CA"
+        )
+
+
+    if system == "PAF-MMK":
+        ref = PAF / "rep1/frame0_protein.pdb"
+        return dict(
+            ref=ref, meta=ref, refmeta=ref,
+            xtc=PAF / f"rep{rep}/md_rep{rep}_protein_nojump.xtc",
+            ndx=PAF / "paf_jmjc.ndx",
+            group="JmjC_Matched151_CA"
+        )
+
+    if system == "CAF-MMK":
+        refmeta = (
+            D / "41E_CAF_MMK_RMSF/rep1/protein_topology_audit.gro"
+        )
+        return dict(
+            ref=CAF / "rep1/md_rep1_protein_analysis.tpr",
+            refmeta=refmeta,
+            meta=D / f"41E_CAF_MMK_RMSF/rep{rep}/protein_topology_audit.gro",
+            xtc=CAF / f"rep{rep}/md_rep{rep}_protein_nojump.xtc",
+            ndx=CAF / "caf_global.ndx",
+            group="JmjC_Matched151_CA"
+        )
+
+
+
+    raise ValueError("Unknown system")
+
+
+def compare_domain_rmsf(system, rep, pocket_values):
+    if args.domain_csv_dir is not None:
+        source = args.domain_csv_dir / f"{system.replace('-', '_')}_JmjC_RMSF.csv"
+        if not source.is_file():
+            raise FileNotFoundError(source)
+    elif START_NS == 20:
+        source = DOMAIN_CSV[system]
+    else:
+        print("JmjC overlap check: SKIPPED (no verified 0–60 ns domain CSV provided)")
+        return
+
+    if not source.is_file():
+        print("JmjC overlap check: SKIPPED (CSV unavailable)")
+        return
+
+    with source.open(newline="") as f:
+        reader = csv.DictReader(f)
+        column = f"Rep{rep}_RMSF_nm"
+
+        if "Residue" not in reader.fieldnames or column not in reader.fieldnames:
+            print("JmjC overlap check: SKIPPED (column unavailable)")
+            return
+
+        reference_values = {
+            int(float(row["Residue"])): float(row[column])
+            for row in reader
+        }
+
+    differences = [
+        abs(pocket_values[i] - reference_values[resid])
+        for i, resid in enumerate(PRES)
+        if resid in JRES and resid in reference_values
+    ]
+
+    if len(differences) != 18:
+        raise ValueError("Incomplete JmjC/Pocket21 overlap check")
+
+    maxdiff = max(differences)
+
+    print(f"JmjC overlap max difference: {maxdiff:.6f} nm")
+
+    if maxdiff > 0.002:
+        raise ValueError(
+            "Pocket21/JmjC RMSF inconsistency > 0.002 nm"
+        )
+
+    print("JmjC overlap consistency: PASS")
+
+
+print(f"=== STEP 42C: {LIGAND} POCKET21 RMSF ===")
+print("Fit: matched151 JmjC CA")
+print("RMSF: Pocket21 CA")
+print(f"Window: {START_NS}–{END_NS} ns")
+
+OUT.mkdir(parents=True, exist_ok=True)
+
+all_profiles = {}
+combined_rows = []
+
+for system in SYSTEMS:
+    print("\n" + "#" * 65)
+    print("SYSTEM:", system)
+    print("#" * 65)
+
+    profiles = {}
+
+    for rep in (1, 2, 3):
+        print(f"\n--- {system} REPLICA {rep} ---")
+
+        try:
+            cfg = get_config(system, rep)
+
+            required = [
+                cfg["ref"], cfg["meta"], cfg["refmeta"],
+                cfg["xtc"], cfg["ndx"]
+            ]
+
+            if "pocketndx" in cfg:
+                required.append(cfg["pocketndx"])
+
+            for path in required:
+                if not path.is_file():
+                    raise FileNotFoundError(path)
+
+            rows = atoms_from_structure(cfg["meta"])
+            refrows = atoms_from_structure(cfg["refmeta"])
+
+            if len(rows) != xtc_natoms(cfg["xtc"]):
+                raise ValueError("Input trajectory atom mismatch")
+
+            if len(rows) != len(refrows):
+                raise ValueError("Reference topology atom mismatch")
+
+            fit_raw = groups(cfg["ndx"])[cfg["group"]]
+            fit_ids = select_ca(rows, JRES, fit_raw)
+
+            if "pocketndx" in cfg:
+                pocket_raw = groups(
+                    cfg["pocketndx"]
+                )[cfg["pocketgroup"]]
+            else:
+                pocket_raw = None
+
+            pocket_ids = select_ca(
+                rows, PRES, pocket_raw
+            )
+
+            # Check that all selected indices refer to the
+            # same atom identities in the fitting reference.
+            for index in set(fit_ids + pocket_ids):
+                if rows[index - 1] != refrows[index - 1]:
+                    raise ValueError(
+                        f"Reference atom identity differs at {index}"
+                    )
+
+            print("Fit selection: 151 CA — PASS")
+            print("Pocket selection: 21 CA — PASS")
+            print("Reference atom identities: PASS")
+
+            # Reuse already successful pilot without changing it.
+            if START_NS == 20 and system == "5FWJ-MMK" and rep == 1:
+                if not PILOT.is_file():
+                    raise FileNotFoundError(PILOT)
+
+                y = read_rmsf(PILOT)
+                print("RMSF source: validated Step 42B pilot")
+
+            else:
+                work = OUT / system.replace("-", "_") / f"rep{rep}"
+                work.mkdir(parents=True, exist_ok=True)
+
+                ndx = work / "pocket21_jmjc_fit.ndx"
+                write_unchanged_or_new(
+                    ndx, format_index(fit_ids, pocket_ids)
+                )
+
+                fitted = work / f"pocket21_jmjc_fitted_{WINDOW_TAG}.xtc"
+
+                if not fitted.exists():
+                    pending = work / "fitted_pending.xtc"
+
+                    if pending.exists():
+                        raise RuntimeError(
+                            f"Inspect pending XTC: {pending}"
+                        )
+
+                    cmd = [
+                        "gmx", "trjconv",
+                        "-s", str(cfg["ref"]),
+                        "-f", str(cfg["xtc"]),
+                        "-n", str(ndx),
+                        "-o", str(pending),
+                        "-fit", "rot+trans",
+                        "-pbc", "none",
+                        "-b", BEGIN_PS,
+                        "-e", END_BOUND_PS
+                    ]
+
+                    run_gmx(
+                        cmd,
+                        "JmjC_Fit151_CA\nPocket21_CA\n",
+                        work / "gmx_trjconv_fit.log",
+                        work
+                    )
+
+                    if not pending.is_file() or xtc_natoms(pending) != 21:
+                        raise ValueError("Fitted pocket XTC invalid")
+
+                    pending.rename(fitted)
+
+                if xtc_natoms(fitted) != 21:
+                    raise ValueError("Fitted XTC contains wrong atoms")
+
+                pocket_ref = work / f"pocket21_reference_{START_NS}ns.gro"
+
+                if not pocket_ref.exists():
+                    pending = work / "reference_pending.gro"
+
+                    if pending.exists():
+                        raise RuntimeError(
+                            f"Inspect pending reference: {pending}"
+                        )
+
+                    cmd = [
+                        "gmx", "trjconv",
+                        "-s", str(cfg["ref"]),
+                        "-f", str(cfg["xtc"]),
+                        "-n", str(ndx),
+                        "-o", str(pending),
+                        "-fit", "rot+trans",
+                        "-pbc", "none",
+                        "-dump", str(START_PS)
+                    ]
+
+                    run_gmx(
+                        cmd,
+                        "JmjC_Fit151_CA\nPocket21_CA\n",
+                        work / "gmx_trjconv_reference.log",
+                        work
+                    )
+
+                    if not pending.is_file():
+                        raise RuntimeError("Pocket reference missing")
+
+                    if [
+                        (r, atom)
+                        for r, atom, _ in atoms_from_structure(pending)
+                    ] != [(r, "CA") for r in PRES]:
+                        raise ValueError("Pocket reference mapping mismatch")
+
+                    pending.rename(pocket_ref)
+
+                if [
+                    (r, atom)
+                    for r, atom, _ in atoms_from_structure(pocket_ref)
+                ] != [(r, "CA") for r in PRES]:
+                    raise ValueError("Invalid pocket reference")
+
+                rmsf = work / f"pocket21_rmsf_{WINDOW_TAG}.xvg"
+
+                if not rmsf.exists():
+                    pending = work / "rmsf_pending.xvg"
+
+                    if pending.exists():
+                        raise RuntimeError(
+                            f"Inspect pending RMSF: {pending}"
+                        )
+
+                    cmd = [
+                        "gmx", "rmsf",
+                        "-s", str(pocket_ref),
+                        "-f", str(fitted),
+                        "-o", str(pending),
+                        "-res",
+                        "-nofit",
+                        "-b", BEGIN_PS,
+                        "-e", END_BOUND_PS,
+                        "-xvg", "none"
+                    ]
+
+                    run_gmx(
+                        cmd,
+                        "0\n",
+                        work / "gmx_pocket21_rmsf.log",
+                        work
+                    )
+
+                    if not pending.is_file():
+                        raise RuntimeError("RMSF output missing")
+
+                    read_rmsf(pending)
+                    pending.rename(rmsf)
+
+                y = read_rmsf(rmsf)
+
+            compare_domain_rmsf(system, rep, y)
+
+            receptor = system.split("-")[0]
+            receptor = "5FWJ_apo" if receptor == "5FWJ" else receptor
+            plot_file = OUT / "plot_inputs" / f"pocket21_rmsf_{receptor}_{LIGAND}_rep{rep}_{WINDOW_TAG}ns.xvg"
+            write_unchanged_or_new(plot_file, "".join(
+                f"{r:5d} {v:.10g}\n" for r, v in zip(PRES, y)
+            ))
+            profiles[rep] = y
+
+            print(f"Mean Pocket21 RMSF: {y.mean():.6f} nm")
+            print(
+                f"Peak: residue {PRES[int(y.argmax())]} "
+                f"({y.max():.6f} nm)"
+            )
+            print("STATUS: PASS")
+
+        except Exception as exc:
+            print("STATUS: REVIEW")
+            print("Reason:", repr(exc))
+
+    if sorted(profiles) != [1, 2, 3]:
+        print(f"\nSYSTEM INCOMPLETE: {len(profiles)}/3")
+        continue
+
+    matrix = np.vstack([profiles[r] for r in (1, 2, 3)])
+    mean = matrix.mean(axis=0)
+    sd = matrix.std(axis=0, ddof=1)
+    rep_means = matrix.mean(axis=1)
+
+    print("\n=== SYSTEM SUMMARY ===")
+    print(f"Mean Pocket21 RMSF: {mean.mean():.6f} nm")
+    print(
+        f"Between-replica SD of mean RMSF: "
+        f"{rep_means.std(ddof=1):.6f} nm"
+    )
+    print(f"Highest-fluctuation residue: {PRES[int(mean.argmax())]}")
+
+    for r in (443, 495, 514, 516, 602):
+        i = PRES.index(r)
+        print(f"Residue {r}: {mean[i]:.6f} ± {sd[i]:.6f} nm")
+
+    rows = []
+    for i, resid in enumerate(PRES):
+        row = [
+            resid,
+            float(matrix[0, i]),
+            float(matrix[1, i]),
+            float(matrix[2, i]),
+            float(mean[i]),
+            float(sd[i])
+        ]
+        rows.append(row)
+        combined_rows.append([system] + row)
+
+    header = [
+        "Residue", "Rep1_RMSF_nm",
+        "Rep2_RMSF_nm", "Rep3_RMSF_nm",
+        "Mean_RMSF_nm", "Between_replica_SD_nm"
+    ]
+
+    write_unchanged_or_new(
+        OUT / f"{system.replace('-', '_')}_Pocket21_RMSF_{WINDOW_TAG}ns.csv",
+        csv_text(header, rows)
+    )
+
+    all_profiles[system] = mean
+
+if len(all_profiles) == len(SYSTEMS):
+    header = [
+        "System", "Residue", "Rep1_RMSF_nm",
+        "Rep2_RMSF_nm", "Rep3_RMSF_nm",
+        "Mean_RMSF_nm", "Between_replica_SD_nm"
+    ]
+
+    write_unchanged_or_new(
+        OUT / f"All_3systems_{LIGAND}_Pocket21_RMSF_{WINDOW_TAG}ns.csv",
+        csv_text(header, combined_rows)
+    )
+
+print(f"\n=== STEP 42C {LIGAND} COMPLETE ===")
+print(f"Completed systems: {len(all_profiles)}/{len(SYSTEMS)}")
+print(f"Replicas in complete systems: {3 * len(all_profiles)}/{3 * len(SYSTEMS)}")
+print("Original simulations and trajectories unchanged.")
+print("Output:", OUT)
+if len(all_profiles) != len(SYSTEMS):
+    raise SystemExit("One or more systems incomplete; inspect REVIEW messages above.")
+PY

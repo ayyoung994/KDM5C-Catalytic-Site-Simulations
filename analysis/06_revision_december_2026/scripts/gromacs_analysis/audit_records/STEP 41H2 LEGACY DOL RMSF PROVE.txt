@@ -1,0 +1,233 @@
+=== STEP 41H2: LEGACY DOL RMSF PROVENANCE ===
+
+=================================================================
+PAF_DOL_Rep1
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            534.9 MB
+md_0_60_fit_core.xtc                          534.5 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60/md_rep1_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/PAF_DOL_Rep1
+Command line:
+  gmx rms -s <SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60/md_rep1_60_protein.tpr -f <SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/PAF_DOL_Rep1/RMSD_pil
+
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60/md_rep1_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_1_60/md_rep1_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_PAF_DOL_Reprep1_10ps.xvg
+Exists: False
+
+=================================================================
+PAF_DOL_Rep2
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            534.8 MB
+md_0_60_fit_core.xtc                          534.7 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <SIM_BACKUP_ROOT>/PAF_DOL/Rep_2/md_rep2_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/PAF_DOL_Rep2
+Command line:
+  gmx rms -s <SIM_BACKUP_ROOT>/PAF_DOL/Rep_2/md_rep2_60_protein.tpr -f <SIM_BACKUP_ROOT>/PAF_DOL/Rep_2/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/PAF_DOL_Rep2/RMSD_pilot_gro
+
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_2/md_rep2_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_2/md_rep2_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_PAF_DOL_Reprep2_10ps.xvg
+Exists: False
+
+=================================================================
+PAF_DOL_Rep3
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            535.4 MB
+md_0_60_fit_core.xtc                          535.2 MB
+md_center_fit.xtc                             178.4 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_rep3_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/PAF_DOL_Rep3
+Command line:
+  gmx rms -s <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_rep3_60_protein.tpr -f <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/PAF_DOL_Rep3/RMSD_pilot_gro
+
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_rep3_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_rep3_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_PAF_DOL_Reprep3_10ps.xvg
+Exists: False
+
+=================================================================
+CAF_DOL_Rep1
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            534.5 MB
+md_0_60_fit_core.xtc                          535.7 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <MD_ROOT>/CAF_DOL/Rep_1a/md_rep1_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/CAF_DOL_Rep1
+Command line:
+  gmx rms -s <MD_ROOT>/CAF_DOL/Rep_1a/md_rep1_60_protein.tpr -f <MD_ROOT>/CAF_DOL/Rep_1a/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/CAF_DOL_Rep1/RMSD_pilot_groups.ndx -o /mn
+
+Reading file <MD_ROOT>/CAF_DOL/Rep_1a/md_rep1_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <MD_ROOT>/CAF_DOL/Rep_1a/md_rep1_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_CAF_DOL_Reprep1_10ps.xvg
+Exists: False
+
+=================================================================
+CAF_DOL_Rep2
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            536.6 MB
+md_0_60_fit_core.xtc                          536.8 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <SIM_BACKUP_ROOT>/CAF_DOL/Rep_2/md_rep2_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/CAF_DOL_Rep2
+Command line:
+  gmx rms -s <SIM_BACKUP_ROOT>/CAF_DOL/Rep_2/md_rep2_60_protein.tpr -f <SIM_BACKUP_ROOT>/CAF_DOL/Rep_2/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/CAF_DOL_Rep2/RMSD_pilot_gro
+
+Reading file <SIM_BACKUP_ROOT>/CAF_DOL/Rep_2/md_rep2_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <SIM_BACKUP_ROOT>/CAF_DOL/Rep_2/md_rep2_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_CAF_DOL_Reprep2_10ps.xvg
+Exists: False
+
+=================================================================
+CAF_DOL_Rep3
+=================================================================
+
+--- PROTEIN-ONLY TRAJECTORIES ---
+md_0_60_center.xtc                            534.7 MB
+md_0_60_fit_core.xtc                          535.5 MB
+
+--- PROTEIN TOPOLOGY ---
+Path: <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60_protein.tpr
+Exists: True
+
+--- PREVIOUS STEP 40I RMSD LOG ---
+
+                       :-) GROMACS - gmx rms, 2025.3 (-:
+
+Executable:   <GROMACS_2025_3_ROOT>/bin/gmx
+Data prefix:  <GROMACS_2025_3_ROOT>
+Working dir:  <REANALYSIS_ROOT>/40I/CAF_DOL_Rep3
+Command line:
+  gmx rms -s <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60_protein.tpr -f <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_0_60_center.xtc -n <REANALYSIS_ROOT>/40H/CAF_DOL_Rep3/RMSD_pilot_gro
+
+Reading file <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60_protein.tpr, VERSION 2025.3 (single precision)
+Reading file <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60_protein.tpr, VERSION 2025.3 (single precision)
+Select group for least squares fit
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group: Select group for RMSD calculation
+Group     0 (        Protein) has 24555 elements
+Group     1 (   Legacy167_CA) has   167 elements
+Group     2 (  Matched151_CA) has   151 elements
+Select a group:
+
+--- PREVIOUS MATCHED151 RMSD ---
+File: rmsd_matched151_CA_CAF_DOL_Reprep3_10ps.xvg
+Exists: False
+
+=== STEP 41H2 COMPLETE ===
+Read-only; no files modified.

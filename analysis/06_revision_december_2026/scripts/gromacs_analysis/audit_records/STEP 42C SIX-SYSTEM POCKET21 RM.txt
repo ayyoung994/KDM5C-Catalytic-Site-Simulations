@@ -1,0 +1,275 @@
+=== STEP 42C: SIX-SYSTEM POCKET21 RMSF ===
+Fit: matched151 JmjC CA
+RMSF: Pocket21 CA
+Window: 20–60 ns
+
+#################################################################
+SYSTEM: 5FWJ-MMK
+#################################################################
+
+--- 5FWJ-MMK REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+RMSF source: validated Step 42B pilot
+JmjC overlap max difference: 0.000000 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.061776 nm
+Peak: residue 443 (0.186800 nm)
+STATUS: PASS
+
+--- 5FWJ-MMK REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000000 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.059286 nm
+Peak: residue 443 (0.126200 nm)
+STATUS: PASS
+
+--- 5FWJ-MMK REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000000 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.060748 nm
+Peak: residue 495 (0.133000 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.060603 nm
+Between-replica SD of mean RMSF: 0.001252 nm
+Highest-fluctuation residue: 443
+Residue 443: 0.136967 ± 0.045417 nm
+Residue 495: 0.111033 ± 0.026852 nm
+Residue 514: 0.057233 ± 0.001629 nm
+Residue 516: 0.052267 ± 0.001557 nm
+Residue 602: 0.043500 ± 0.003005 nm
+
+#################################################################
+SYSTEM: PAF-MMK
+#################################################################
+
+--- PAF-MMK REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.050457 nm
+Peak: residue 495 (0.122100 nm)
+STATUS: PASS
+
+--- PAF-MMK REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.047757 nm
+Peak: residue 495 (0.123700 nm)
+STATUS: PASS
+
+--- PAF-MMK REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.045119 nm
+Peak: residue 495 (0.061200 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.047778 nm
+Between-replica SD of mean RMSF: 0.002669 nm
+Highest-fluctuation residue: 495
+Residue 443: 0.053200 ± 0.002138 nm
+Residue 495: 0.102333 ± 0.035631 nm
+Residue 514: 0.055667 ± 0.020943 nm
+Residue 516: 0.046400 ± 0.003251 nm
+Residue 602: 0.034933 ± 0.001762 nm
+
+#################################################################
+SYSTEM: CAF-MMK
+#################################################################
+
+--- CAF-MMK REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.044824 nm
+Peak: residue 495 (0.084600 nm)
+STATUS: PASS
+
+--- CAF-MMK REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.042905 nm
+Peak: residue 442 (0.069100 nm)
+STATUS: PASS
+
+--- CAF-MMK REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.043957 nm
+Peak: residue 443 (0.066600 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.043895 nm
+Between-replica SD of mean RMSF: 0.000961 nm
+Highest-fluctuation residue: 495
+Residue 443: 0.064767 ± 0.001960 nm
+Residue 495: 0.067533 ± 0.014829 nm
+Residue 514: 0.040933 ± 0.002470 nm
+Residue 516: 0.045200 ± 0.003342 nm
+Residue 602: 0.034367 ± 0.002930 nm
+
+#################################################################
+SYSTEM: 5FWJ-DOL
+#################################################################
+
+--- 5FWJ-DOL REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.058614 nm
+Peak: residue 496 (0.146900 nm)
+STATUS: PASS
+
+--- 5FWJ-DOL REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.050110 nm
+Peak: residue 495 (0.106500 nm)
+STATUS: PASS
+
+--- 5FWJ-DOL REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000000 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.058610 nm
+Peak: residue 443 (0.165100 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.055778 nm
+Between-replica SD of mean RMSF: 0.004909 nm
+Highest-fluctuation residue: 495
+Residue 443: 0.111700 ± 0.048742 nm
+Residue 495: 0.117167 ± 0.018910 nm
+Residue 514: 0.055400 ± 0.005126 nm
+Residue 516: 0.050633 ± 0.003233 nm
+Residue 602: 0.043500 ± 0.003236 nm
+
+#################################################################
+SYSTEM: PAF-DOL
+#################################################################
+
+--- PAF-DOL REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.044348 nm
+Peak: residue 495 (0.065000 nm)
+STATUS: PASS
+
+--- PAF-DOL REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.043476 nm
+Peak: residue 443 (0.076000 nm)
+STATUS: PASS
+
+--- PAF-DOL REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.044338 nm
+Peak: residue 443 (0.077500 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.044054 nm
+Between-replica SD of mean RMSF: 0.000500 nm
+Highest-fluctuation residue: 443
+Residue 443: 0.071800 ± 0.008606 nm
+Residue 495: 0.059200 ± 0.007230 nm
+Residue 514: 0.040133 ± 0.001350 nm
+Residue 516: 0.051200 ± 0.010999 nm
+Residue 602: 0.034667 ± 0.000850 nm
+
+#################################################################
+SYSTEM: CAF-DOL
+#################################################################
+
+--- CAF-DOL REPLICA 1 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.046000 nm
+Peak: residue 495 (0.104200 nm)
+STATUS: PASS
+
+--- CAF-DOL REPLICA 2 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000100 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.044605 nm
+Peak: residue 442 (0.067100 nm)
+STATUS: PASS
+
+--- CAF-DOL REPLICA 3 ---
+Fit selection: 151 CA — PASS
+Pocket selection: 21 CA — PASS
+Reference atom identities: PASS
+JmjC overlap max difference: 0.000000 nm
+JmjC overlap consistency: PASS
+Mean Pocket21 RMSF: 0.043667 nm
+Peak: residue 517 (0.080500 nm)
+STATUS: PASS
+
+=== SYSTEM SUMMARY ===
+Mean Pocket21 RMSF: 0.044757 nm
+Between-replica SD of mean RMSF: 0.001174 nm
+Highest-fluctuation residue: 495
+Residue 443: 0.067767 ± 0.004365 nm
+Residue 495: 0.074900 ± 0.025383 nm
+Residue 514: 0.036633 ± 0.000513 nm
+Residue 516: 0.045467 ± 0.004980 nm
+Residue 602: 0.034800 ± 0.001000 nm
+
+=== STEP 42C COMPLETE ===
+Completed systems: 6/6
+Completed replicas: 18/18
+Original simulations and trajectories unchanged.
+Output: <REANALYSIS_ROOT>/42C_Pocket21_RMSF_6systems

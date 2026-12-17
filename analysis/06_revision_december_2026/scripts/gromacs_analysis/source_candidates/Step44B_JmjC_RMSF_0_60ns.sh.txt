@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+set -euo pipefail
+python3 - "$@" <<'PY'
+from pathlib import Path
+import argparse
+import csv
+from datetime import datetime
+import re
+import shlex
+import shutil
+import subprocess
+import numpy as np
+
+# STEP 44B — Replay validated Step 41 RMSF inputs over 0–60 ns.
+# Usage: bash Step44B_JmjC_RMSF_0_60ns.sh DOL   (or MMK)
+# All new files go into a timestamped directory. Old data are read-only.
+
+parser = argparse.ArgumentParser()
+parser.add_argument('ligand', choices=['DOL', 'MMK'])
+args = parser.parse_args()
+LIGAND = args.ligand
+D = Path('<REANALYSIS_ROOT>')
+OLD = {
+    '5FWJ-MMK': '41A_5FWJ_MMK_RMSF',
+    'PAF-MMK':  '41D_PAF_MMK_RMSF',
+    'CAF-MMK':  '41E_CAF_MMK_RMSF',
+    '5FWJ-DOL': '41G_5FWJ_DOL_RMSF',
+    'PAF-DOL':  '41I_PAF_DOL_RMSF',
+    'CAF-DOL':  '41J_CAF_DOL_RMSF',
+}
+JRES = np.r_[468:554, 570:635]
+PRES = np.array([440,442,443,495,496,501,503,510,511,512,514,
+                 515,516,517,522,524,532,534,602,614,616])
+SHARED = np.intersect1d(JRES, PRES)
+assert (len(JRES), len(PRES), len(SHARED)) == (151,21,18)
+JI = np.searchsorted(JRES, SHARED)
+PI = np.searchsorted(PRES, SHARED)
+TOL = 0.002
+
+
+def original_inputs(log_text):
+    # Extract only the first explicitly logged command. Do not execute raw text.
+    match = re.search(r'^COMMAND:[ \t]*\n(gmx rmsf [^\n]+)$', log_text, re.M)
+    if match is None:
+        raise ValueError('Original COMMAND entry not found')
+    tokens = shlex.split(match.group(1))
+    if tokens[:2] != ['gmx', 'rmsf']:
+        raise ValueError('Unexpected original executable')
+    def value(flag):
+        if tokens.count(flag) != 1:
+            raise ValueError(f'Expected exactly one {flag}')
+        return tokens[tokens.index(flag) + 1]
+    if (value('-b'), value('-e'), value('-xvg')) != ('19999','60001','none'):
+        raise ValueError('Original command does not match Step 44A audit')
+    if '-fit' not in tokens or '-res' not in tokens or '-nofit' in tokens:
+        raise ValueError('Original fitting or per-residue options differ')
+    result = [Path(value(f)) for f in ('-s','-f','-n')]
+    if not all(p.is_absolute() for p in result):
+        raise ValueError('Expected absolute input paths')
+    return tuple(result)
+
+
+def check_index(path):
+    groups = []
+    for line in path.read_text().splitlines():
+        line = line.split(';', 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith('[') and line.endswith(']'):
+            groups.append((line[1:-1].strip(), []))
+        else:
+            if not groups:
+                raise ValueError(f'Invalid index: {path}')
+            groups[-1][1].extend(map(int, line.split()))
+    matches = [(i, name, ids) for i,(name,ids) in enumerate(groups)
+               if len(ids) == 151 and len(set(ids)) == 151
+               and min(ids) > 0 and 'matched151' in name.lower() and 'ca' in name.lower()]
+    if len(matches) != 1:
+        raise ValueError(f'Expected one named Matched151 CA group: {path}')
+    return matches[0][0], matches[0][1]
+
+
+def read_xvg(path, expected):
+    rows = [line.split() for line in path.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith(('#','@'))]
+    a = np.asarray(rows, dtype=float)
+    if a.shape != (len(expected), 2) or not np.isfinite(a).all():
+        raise ValueError(f'Invalid XVG shape/values: {path}')
+    if not np.array_equal(a[:,0], expected) or (a[:,1] < 0).any():
+        raise ValueError(f'Incorrect residue selection or negative RMSF: {path}')
+    return a[:,1]
+
+
+def run():
+    if shutil.which('gmx') is None:
+        raise RuntimeError('gmx not found. Source your normal GROMACS environment first.')
+    tasks = []
+    # Check every input before launching GROMACS.
+    for receptor in ('5FWJ','PAF','CAF'):
+        system = f'{receptor}-{LIGAND}'
+        for rep in (1,2,3):
+            log = D / OLD[system] / f'rep{rep}/gmx_rmsf.log'
+            ref, xtc, ndx = original_inputs(log.read_text(errors='replace'))
+            for p in (ref, xtc, ndx):
+                if not p.is_file():
+                    raise FileNotFoundError(p)
+            gid, name = check_index(ndx)
+            tasks.append((system, receptor, rep, log, ref, xtc, ndx, gid))
+            print(f'[INPUT PASS] {system} Rep {rep}: {name} (151 atoms)', flush=True)
+    out = D / '44B_JmjC_RMSF_0_60ns' / (LIGAND + '_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    out.mkdir(parents=True, exist_ok=False)
+    print(f'OUTPUT: {out}', flush=True)
+    pocket_root = D / f'42C_Pocket21_RMSF_{LIGAND}_0_60ns'
+    checks, ready = [], []
+    for system,receptor,rep,source_log,ref,xtc,ndx,gid in tasks:
+        work = out / system.replace('-','_') / f'rep{rep}'
+        work.mkdir(parents=True)
+        pending = work / 'rmsf_pending.xvg'
+        fwjtag = '5fwj_apo' if receptor == '5FWJ' else receptor
+        domain_name = f'rmsf_jmjc_{fwjtag}_{LIGAND}_rep{rep}.xvg'
+        pocket_name = f'pocket21_rmsf_{fwjtag}_{LIGAND}_rep{rep}.xvg'
+        final = work / domain_name
+        command = ['gmx','rmsf','-s',str(ref),'-f',str(xtc),'-n',str(ndx),
+                   '-o',str(pending),'-fit','-res','-b','0','-e','60001','-xvg','none']
+        log_path = work / 'gmx_rmsf.log'
+        print(f'\n=== {system} Rep {rep} ===', flush=True)
+        with log_path.open('w') as log:
+            log.write(f'ORIGINAL LOG: {source_log}\nCOMMAND:\n{shlex.join(command)}\nGROUP: {gid}\n\n')
+            log.flush()
+            result = subprocess.run(command, input=f'{gid}\n', text=True,
+                                    stdout=log, stderr=subprocess.STDOUT, cwd=work)
+        if result.returncode != 0:
+            raise RuntimeError(f'GROMACS failed; inspect {log_path}')
+        y = read_xvg(pending,JRES)
+        pending.rename(final)
+        print(f'[RMSF PASS] 151 residues; mean {y.mean():.6f} nm', flush=True)
+        # Compare with the exact full-window output from the earlier Step 42C scripts.
+        ptag = '5FWJ_apo' if receptor == '5FWJ' else receptor
+        pocket = pocket_root / 'plot_inputs' / f'pocket21_rmsf_{ptag}_{LIGAND}_rep{rep}_0_60ns.xvg'
+        if not pocket.is_file():
+            # Same original Step 42C per-replica numerical output (not a guessed old file).
+            pocket = pocket_root / system.replace('-','_') / f'rep{rep}/pocket21_rmsf_0_60.xvg'
+        if not pocket.is_file():
+            checks.append([system,rep,'','','','MISSING_POCKET',str(pocket)])
+            print(f'[REVIEW] No full-window Pocket21 file at {pocket}', flush=True)
+            continue
+        try:
+            p = read_xvg(pocket,PRES)
+        except ValueError as exc:
+            checks.append([system,rep,'','','','INVALID_POCKET',str(pocket)])
+            print(f'[REVIEW] {exc}', flush=True)
+            continue
+        delta = np.abs(y[JI]-p[PI]); imax = int(delta.argmax())
+        n_pass = int(np.sum(delta <= TOL + 1e-10))
+        status = 'PASS' if n_pass == len(SHARED) else 'REVIEW'
+        checks.append([system,rep,n_pass,f'{delta[imax]:.6f}',int(SHARED[imax]),status,str(pocket)])
+        print(f'[OVERLAP {status}] {n_pass}/18; max {delta[imax]:.6f} nm at {SHARED[imax]}',flush=True)
+        if status == 'PASS':
+            ready.append((final,pocket,domain_name,pocket_name))
+    report = out / 'JmjC_Pocket21_overlap_0_60ns.csv'
+    with report.open('w', newline='') as f:
+        w=csv.writer(f)
+        w.writerow(['System','Replica','Passed_of_18','Max_abs_diff_nm','Residue_of_max','Status','Pocket_source'])
+        w.writerows(checks)
+    print(f'\n=== STEP 44B COMPLETE — {LIGAND} ===')
+    print('JmjC profiles calculated: 9/9')
+    print(f'Overlap replicas passing: {len(ready)}/9')
+    print(f'Overlap report: {report}')
+    if len(ready) != 9:
+        print('[REVIEW] No combined plot_inputs folder created. Keep raw results and inspect the report.')
+        return 2
+    plot = out / 'plot_inputs'
+    plot.mkdir()
+    for domain,pocket,dname,pname in ready:
+        shutil.copyfile(domain,plot/dname)
+        shutil.copyfile(pocket,plot/pname)
+    print('[PASS] All 162 overlapping residue comparisons passed.')
+    print(f'Upload all 18 files from: {plot}')
+    print('Check GROMACS logs for actual trajectory frame coverage. Original files unchanged.')
+    return 0
+
+raise SystemExit(run())
+PY
