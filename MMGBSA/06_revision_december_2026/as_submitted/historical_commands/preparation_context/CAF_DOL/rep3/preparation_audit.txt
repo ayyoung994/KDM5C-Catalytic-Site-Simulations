@@ -1,0 +1,18 @@
+System: CAF_DOL
+Replica: 3
+Source: <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_0_60_center_sys.xtc
+TPR: <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60.tpr
+Window: 0–60 ns
+Sampling: 100 ps
+Frames: 601
+Receptor atoms: 2367
+DOL atoms: 44
+PBC mismatches: 0/601
+Historical mismatches: 0/401
+Status: DISTANCE / OVERLAP SCREEN PASS
+
+Reference command:
+gmx trjconv -s <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60.tpr -f <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_0_60_center_sys.xtc -n <REANALYSIS_ROOT>/44AP_R_AF_DOL_MMGBSA_0_60_prep/CAF_DOL/rep3/global_complex_selection.ndx -o <REANALYSIS_ROOT>/44AP_R_AF_DOL_MMGBSA_0_60_prep/CAF_DOL/rep3/matched151_DOL_frame0.gro -dump 0 -pbc none
+
+Trajectory command:
+gmx trjconv -s <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_rep3_60.tpr -f <SIM_BACKUP_ROOT>/CAF_DOL/Rep_3/md_0_60_center_sys.xtc -n <REANALYSIS_ROOT>/44AP_R_AF_DOL_MMGBSA_0_60_prep/CAF_DOL/rep3/global_complex_selection.ndx -o <REANALYSIS_ROOT>/44AP_R_AF_DOL_MMGBSA_0_60_prep/CAF_DOL/rep3/matched151_DOL_0_60_601frames.xtc -b 0 -e 60000 -dt 100 -pbc none

@@ -1,0 +1,1 @@
+<GMXMMPBSA_ENV>/bin/gmx_MMPBSA -O -i gb_full601.in -cs <SIM_BACKUP_ROOT>/PAF_DOL/Rep_3/md_rep3_60.tpr -ct <REANALYSIS_ROOT>/44CJ_CL_grouped_MMGBSA_0_60ns/PAF_DOL_rep3/centered_601.xtc -cp topol.top -ci <REANALYSIS_ROOT>/44CJ_CL_grouped_MMGBSA_0_60ns/PAF_DOL_rep3/mmgbsa_fullsystem.ndx -cg 1 2 -o FINAL_RESULTS_MMPBSA_full601.dat -eo FINAL_RESULTS_PER_FRAME_full601.csv -nogui
