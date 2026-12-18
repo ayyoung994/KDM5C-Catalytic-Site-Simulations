@@ -1,0 +1,186 @@
+5fwj_apo MMK (replica 3) (11/09 ~ 11/10)
+
+Step 1) Preparation for replica 3
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+(
+set -e
+
+mkdir rep3
+
+cp rep2/em_7frag_015M.gro \
+   rep2/index_7frag_015M.ndx \
+   rep2/topol_apo_MMK_015M_patch.top \
+   rep3/
+
+cp rep2/topol_7frag_neutral_Protein_chain_*.itp \
+   rep2/posre_7frag_neutral_Protein_chain_*.itp \
+   rep3/
+
+cp rep2/mmk.itp rep2/mmk.prm \
+   rep2/posre_mmk.itp \
+   rep2/ff_NH2_proline_patch.itp \
+   rep3/
+
+cp -aL rep2/charmm36-jul2022.ff rep3/
+
+cp rep2/nvt_rep2.mdp rep3/nvt_rep3.mdp
+cp rep2/npt_rep2.mdp rep3/npt_rep3.mdp
+cp rep2/md_rep2.mdp rep3/md_rep3.mdp
+
+sed -i -E \
+  's/(gen_seed[[:space:]]*=[[:space:]]*)22222/\1 33333/' \
+  rep3/nvt_rep3.mdp
+
+echo "=== REPLICA 3 SEED ==="
+grep -E 'gen_vel|gen_temp|gen_seed' rep3/nvt_rep3.mdp
+
+echo "Replica 3 input directory prepared."
+)
+
+
+Step 2) NVT equilibration (200ps)
+
+2-1) Generate replica 3 NVT input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep3
+
+echo "=== REQUIRED FILES ==="
+ls -lh \
+  em_7frag_015M.gro \
+  index_7frag_015M.ndx \
+  topol_apo_MMK_015M_patch.top \
+  nvt_rep3.mdp
+
+echo
+echo "=== REPLICA 3 SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(continuation|gen_vel|gen_temp|gen_seed|define|tc-grps)[[:space:]]*=' \
+nvt_rep3.mdp
+
+2-2) Generate replica NVT tpr:
+
+gmx grompp \
+  -f nvt_rep3.mdp \
+  -c em_7frag_015M.gro \
+  -r em_7frag_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o nvt_rep3_7frag_015M.tpr \
+  -po nvt_rep3_mdout.mdp
+
+2-3) Start replica 3 NVT
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep3
+
+gmx mdrun \
+  -deffnm nvt_rep3_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+Step 3) NPT equilibration (200ps)
+
+3-1) confirm NVT completion and NPT settings:
+
+echo "=== NVT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error' \
+  nvt_rep3_7frag_015M.log || true
+
+echo "=== NPT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(continuation|gen_vel|define|tc-grps|pcoupl|nsteps)[[:space:]]*=' \
+  npt_rep3.mdp
+
+expect continuation = yes, gen_vel = no, and define = -DPOSRES -DPOSRES_LIG.
+
+3-2) generate the NPT input:
+
+gmx grompp \
+  -f npt_rep3.mdp \
+  -c nvt_rep3_7frag_015M.gro \
+  -t nvt_rep3_7frag_015M.cpt \
+  -r em_7frag_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o npt_rep3_7frag_015M.tpr \
+  -po npt_rep3_mdout.mdp
+
+3-3) Run NPT after successful preprocessing
+
+gmx mdrun \
+  -deffnm npt_rep3_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+3-4) check the NPT temperature, pressure, density, and log
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep3
+
+echo "=== NPT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_rep3_7frag_015M.log || true
+
+echo
+echo "=== NPT THERMODYNAMICS ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_rep3_7frag_015M.edr \
+  -o npt_rep3_thermo.xvg
+
+echo
+echo "=== PRODUCTION SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen[-_]vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  md_rep3.mdp
+
+Step 4) MD Production
+
+4-1) Generate replica 3 production input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep3
+
+echo "=== NPT SAFETY CHECK ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_rep3_7frag_015M.log || true
+
+echo "=== PRODUCTION RESTRAINT CHECK ==="
+grep -Ei '^[[:space:]]*define[[:space:]]*=' \
+  md_rep3.mdp || true
+
+4-2) generate the .tpr:
+
+gmx grompp \
+  -f md_rep3.mdp \
+  -c npt_rep3_7frag_015M.gro \
+  -t npt_rep3_7frag_015M.cpt \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o md_rep3_7frag_015M.tpr \
+  -po md_rep3_mdout.mdp
+
+4-3) check that there isn't already a replica 3 production run:
+
+pgrep -af 'gmx.*mdrun' || true
+
+ls md_rep3_7frag_015M.{log,cpt,xtc} 2>/dev/null || true
+
+4-4) Launch the 60 ns production
+
+gmx mdrun \
+  -deffnm md_rep3_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15

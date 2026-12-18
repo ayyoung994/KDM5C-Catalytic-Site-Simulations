@@ -1,0 +1,242 @@
+5fwj_apo MMK (replica 2)
+
+Step 1) preparation
+
+1-1) Verify replica 1's preparation
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+echo "=== CORRECTED APO REPLICA 1 ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error' \
+  md_rep1_7frag_015M.log | tail -n 8
+
+echo
+echo "=== EQUILIBRATION FILES ==="
+ls -lh *nvt* *npt* 2>/dev/null | head -n 35
+
+echo
+echo "=== CORRECTED TOPOLOGY ==="
+tail -n 15 topol_apo_MMK_015M_patch.top
+
+echo
+echo "=== POSITION RESTRAINT INCLUDES ==="
+grep -nEi 'POSRES|posre|mmk.itp' \
+  topol_apo_MMK_015M_patch.top | tail -n 20
+
+echo
+echo "=== REPLICA 2 NVT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(gen[-_]seed|gen[-_]vel|continuation|define|tc-grps|nsteps|dt)[[:space:]]*=' \
+  ../nvt_rep1.mdp
+
+1-2) Final topology and restraint check
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+echo "=== INDEX GROUPS ==="
+grep -E '^\[ (Protein_MMK|Water_and_ions) \]' \
+  index_7frag_015M.ndx
+
+echo
+echo "=== TOPOLOGY INCLUDES ==="
+grep -nE '^#include|^#ifdef POSRES' \
+  topol_apo_MMK_015M_patch.top | head -n 35
+
+echo
+echo "=== PROTEIN POSITION RESTRAINTS ==="
+grep -nEi 'POSRES|posre' \
+  ./*Protein*.itp 2>/dev/null | head -n 30
+
+echo
+echo "=== EXISTING REPLICA 2 FILES ==="
+find . -maxdepth 1 -name '*rep2*' -print
+
+1-3) Create a separate replica 2 directory
+
+(
+set -e
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+mkdir rep2
+
+# Corrected starting coordinates and index
+cp em_7frag_015M.gro \
+   index_7frag_015M.ndx \
+   topol_apo_MMK_015M_patch.top \
+   rep2/
+
+# Protein topology and restraint files
+cp topol_7frag_neutral_Protein_chain_*.itp \
+   posre_7frag_neutral_Protein_chain_*.itp \
+   rep2/
+
+# MMK parameters, restraints, and dihedral patch
+cp mmk.itp mmk.prm posre_mmk.itp \
+   ff_NH2_proline_patch.itp \
+   rep2/
+
+# Force field (including referenced parameter files)
+cp -aL charmm36-jul2022.ff rep2/
+
+# Independent replica settings
+cp ../nvt_rep1.mdp rep2/nvt_rep2.mdp
+cp ../npt_rep1.mdp rep2/npt_rep2.mdp
+cp ../md_rep1.mdp rep2/md_rep2.mdp
+
+echo "Replica 2 directory created successfully."
+)
+
+1-4) Change only the replica seed (change NVT's random seed to 22222)
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep2
+
+sed -i -E \
+  's/^([[:space:]]*gen_seed[[:space:]]*=[[:space:]]*)11111/\1 22222/' \
+  nvt_rep2.mdp
+
+1-4-1) Verify:
+
+echo "=== REPLICA 2 SETTINGS ==="
+
+grep -Ei 'gen_vel|gen_seed|gen_temp|continuation|define|tc-grps' \
+  nvt_rep2.mdp
+
+echo
+echo "=== REQUIRED INPUTS ==="
+
+ls -lh em_7frag_015M.gro \
+  index_7frag_015M.ndx \
+  topol_apo_MMK_015M_patch.top \
+  nvt_rep2.mdp \
+  npt_rep2.mdp \
+  md_rep2.mdp
+
+echo
+echo "=== PROTEIN RESTRAINT INCLUDES ==="
+
+grep -h -A1 '^#ifdef POSRES' \
+  topol_7frag_neutral_Protein_chain_*.itp | head -n 30
+
+Step 2) NVT equilibration (200 ps) 
+
+2-1) Generate replica 2 NVT input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep2
+
+gmx grompp \
+  -f nvt_rep2.mdp \
+  -c em_7frag_015M.gro \
+  -r em_7frag_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o nvt_rep2_7frag_015M.tpr \
+  -po nvt_rep2_mdout.mdp
+
+2-2) Run NVT after successful preprocessing
+
+gmx mdrun \
+  -deffnm nvt_rep2_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+Step 3) NPT equilibration (200 ps) 
+
+3-1) Prepare replica 2 NPT
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep2
+
+echo "=== NVT OUTPUTS ==="
+ls -lh nvt_rep2_7frag_015M.gro nvt_rep2_7frag_015M.cpt
+
+echo "=== NVT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error' \
+  nvt_rep2_7frag_015M.log || true
+
+echo "=== REPLICA 2 NPT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(nsteps|dt|continuation|gen_vel|define|tc-grps|pcoupl|pcoupltype|tau-p|ref-p)[[:space:]]*=' \
+  npt_rep2.mdp
+
+3-2) Generate the NPT input
+
+gmx grompp \
+  -f npt_rep2.mdp \
+  -c nvt_rep2_7frag_015M.gro \
+  -t nvt_rep2_7frag_015M.cpt \
+  -r em_7frag_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o npt_rep2_7frag_015M.tpr \
+  -po npt_rep2_mdout.mdp
+
+3-3) Run replica 2 NPT
+
+gmx mdrun \
+  -deffnm npt_rep2_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+3-4) After NPT finishes
+
+echo "=== NPT OUTPUTS ==="
+ls -lh npt_rep2_7frag_015M.gro \
+       npt_rep2_7frag_015M.cpt \
+       npt_rep2_7frag_015M.edr
+
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  npt_rep2_7frag_015M.log | tail -n 5
+
+echo "=== NPT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_rep2_7frag_015M.log || true
+
+Step 4) MD production (60ns) 
+
+4-1) Final production checks
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/rep2
+
+echo "=== PRODUCTION SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen[-_]vel|define|tc-grps|pcoupl|tau-p|ref-p|constraints|rcoulomb|rvdw|vdw-modifier)[[:space:]]*=' \
+md_rep2.mdp
+
+echo
+echo "=== NPT THERMODYNAMICS ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_rep2_7frag_015M.edr \
+  -o npt_rep2_thermo.xvg
+
+4-2) Generate production .tpr
+
+gmx grompp \
+  -f md_rep2.mdp \
+  -c npt_rep2_7frag_015M.gro \
+  -t npt_rep2_7frag_015M.cpt \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o md_rep2_7frag_015M.tpr \
+  -po md_rep2_mdout.mdp
+
+4-3) Start 60 ns production
+
+gmx mdrun \
+  -deffnm md_rep2_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15
