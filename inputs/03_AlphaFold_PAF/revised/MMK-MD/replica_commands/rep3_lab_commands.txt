@@ -1,0 +1,216 @@
+PAF_MMK rep 3 
+
+Step 1) Create the directory and inspect PAF files
+
+1-1) Create the directory and inspect PAF files
+
+cd <MD_REVISION_ROOT>/PAF_MMK || exit 1
+
+# Stop if replica 3 already exists
+mkdir rep3 || exit 1
+
+# Copy corrected 0.15 M structure and topology
+cp rep2/em_PAF_015M.gro \
+   rep2/index_PAF_015M_ready.ndx \
+   rep2/topol_PAF_015M_IONIZED.top \
+   rep3/
+
+# Copy ligand parameters and restraints
+cp -a \
+   rep2/mmk.itp \
+   rep2/mmk.prm \
+   rep2/posre.itp \
+   rep2/posre_MMK.itp \
+   rep3/
+
+# Copy CHARMM36 force field
+cp -aL rep2/charmm36-jul2022.ff rep3/
+
+# Copy simulation parameters
+cp rep2/nvt_rep2.mdp rep3/nvt_rep3.mdp
+cp rep2/npt_rep2.mdp rep3/npt_rep3.mdp
+cp rep2/md_rep2.mdp  rep3/md_rep3.mdp
+
+# Assign replica 3 independent velocity seed
+sed -i -E \
+  's/^([[:space:]]*gen_seed[[:space:]]*=).*/\1 33333  ; replica 3/' \
+  rep3/nvt_rep3.mdp
+
+1-2) Verify replica 3
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+echo "=== REPLICA 3 NVT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(nsteps|continuation|gen_vel|gen_temp|gen_seed|define|tc-grps)[[:space:]]*=' \
+nvt_rep3.mdp
+
+echo
+echo "=== REQUIRED FILES ==="
+ls -lh \
+  em_PAF_015M.gro \
+  index_PAF_015M_ready.ndx \
+  topol_PAF_015M_IONIZED.top \
+  nvt_rep3.mdp \
+  npt_rep3.mdp \
+  md_rep3.mdp
+
+echo
+echo "=== DISK SPACE ==="
+df -h .
+
+Step 2) NVT equilibration (200 ps)
+
+2-1) Generate PAF replica 3 NVT input
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+gmx grompp \
+  -f nvt_rep3.mdp \
+  -c em_PAF_015M.gro \
+  -r em_PAF_015M.gro \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o nvt_PAF_015M_rep3.tpr \
+  -po nvt_PAF_015M_rep3_mdout.mdp
+
+2-2) Start replica 3 NVT
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+gmx mdrun \
+  -deffnm nvt_PAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+Step 3) NPT equilibration (200 ps)
+
+3-1) Verify NVT completion and NPT settings
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+echo "=== REPLICA 3: NVT COMPLETION ==="
+
+grep -Ei \
+  'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+  nvt_PAF_015M_rep3.log | tail -n 15
+
+echo
+echo "=== NVT OUTPUT FILES ==="
+
+ls -lh \
+  nvt_PAF_015M_rep3.gro \
+  nvt_PAF_015M_rep3.cpt
+
+echo
+echo "=== NPT INPUT FILE ==="
+
+ls -lh npt_rep3.mdp
+
+echo
+echo "=== NPT SETTINGS ==="
+
+grep -Ei \
+  '^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  npt_rep3.mdp
+
+echo
+echo "=== ACTIVE GROMACS PROCESSES ==="
+
+pgrep -af 'gmx.*mdrun' || true
+
+3-2) Generate the replica 3 NPT .tpr
+
+gmx grompp \
+  -f npt_rep3.mdp \
+  -c nvt_PAF_015M_rep3.gro \
+  -t nvt_PAF_015M_rep3.cpt \
+  -r em_PAF_015M.gro \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o npt_PAF_015M_rep3.tpr \
+  -po npt_PAF_015M_rep3_mdout.mdp
+
+3-3) Run NPT equilibration
+
+gmx mdrun \
+  -deffnm npt_PAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+3-4) Verify completion
+
+echo "=== REPLICA 3 NPT COMPLETION ==="
+
+grep -Ei \
+  'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+  npt_PAF_015M_rep3.log | tail -n 15
+
+echo
+echo "=== NPT OUTPUT FILES ==="
+
+ls -lh \
+  npt_PAF_015M_rep3.gro \
+  npt_PAF_015M_rep3.cpt \
+  npt_PAF_015M_rep3.edr
+
+3-5) cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+printf 'Temperature\nPressure\nDensity\n0\n' | gmx energy \
+  -f npt_PAF_015M_rep3.edr \
+  -o npt_PAF_015M_rep3_TPD.xvg
+
+Step 4) MD production
+
+4-1) Verify production settings
+
+echo "=== REPLICA 3 PRODUCTION SETTINGS ==="
+
+grep -Ei \
+  '^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|gen_seed|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  md_rep3.mdp
+
+4-2) Generate the production .tpr
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep3 || exit 1
+
+gmx grompp \
+  -f md_rep3.mdp \
+  -c npt_PAF_015M_rep3.gro \
+  -t npt_PAF_015M_rep3.cpt \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o md_PAF_015M_rep3.tpr \
+  -po md_PAF_015M_rep3_mdout.mdp
+
+4-3) Verify readiness
+
+echo "=== PRODUCTION TPR ==="
+ls -lh md_PAF_015M_rep3.tpr
+
+echo
+echo "=== GPU AVAILABILITY ==="
+pgrep -af 'gmx.*mdrun' || true
+
+echo
+echo "=== DISK SPACE ==="
+df -h .
+
+4-4) Launch the final production
+gmx mdrun \
+  -deffnm md_PAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15

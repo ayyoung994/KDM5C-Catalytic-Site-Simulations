@@ -1,0 +1,246 @@
+PAF_MMK rep 2 
+
+Step 1) Create the directory and inspect PAF files
+
+1-1) Create the directory and inspect PAF files
+
+cd <MD_REVISION_ROOT>/PAF_MMK || exit 1
+
+echo "=== CREATE REPLICA 2 DIRECTORY ==="
+if [ -e rep2 ]; then
+    echo "rep2 already exists; preserving its contents"
+else
+    mkdir rep2
+    echo "rep2 directory created"
+fi
+
+echo
+echo "=== AVAILABLE PAF INPUT FILES ==="
+find . -maxdepth 1 -type f \
+  \( -name "*.mdp" \
+  -o -name "*.top" \
+  -o -name "*.ndx" \
+  -o -name "em*.gro" \
+  -o -name "*015M*.gro" \) \
+  -printf '%f\n' | sort
+
+echo
+echo "=== CORRECTED 0.15 M TOPOLOGY ==="
+tail -n 12 topol_PAF_015M_IONIZED.top
+
+echo
+echo "=== TOPOLOGY DEPENDENCIES ==="
+grep -n '^[[:space:]]*#include' \
+  topol_PAF_015M_IONIZED.top
+
+echo
+echo "=== FORCE FIELD AND PARAMETER FILES ==="
+find . -maxdepth 1 \
+  \( -name "*.ff" -o -name "*.itp" -o -name "*.prm" \) \
+  -printf '%f\n' | sort
+
+1-2) Copy validated files into rep2/
+
+cd <MD_REVISION_ROOT>/PAF_MMK || exit 1
+
+# Make sure the new directory is empty
+if [ -n "$(ls -A rep2)" ]; then
+    echo "STOP: rep2 is not empty."
+else
+
+    # Corrected 0.15 M system
+    cp em_PAF_015M.gro \
+       index_PAF_015M_ready.ndx \
+       topol_PAF_015M_IONIZED.top \
+       rep2/
+
+    # MMK parameters and restraints
+    cp -a \
+       mmk.itp \
+       mmk.prm \
+       posre.itp \
+       posre_MMK.itp \
+       rep2/
+
+    # CHARMM36 force field
+    cp -aL charmm36-jul2022.ff rep2/
+
+    # Simulation parameters
+    cp nvt_rep1.mdp rep2/nvt_rep2.mdp
+    cp npt_rep1.mdp rep2/npt_rep2.mdp
+    cp md_rep1.mdp  rep2/md_rep2.mdp
+
+    echo "PAF replica 2 input files copied."
+fi
+
+1-3) Set independent velocity seed 22222
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep2 || exit 1
+
+sed -i -E \
+  's/^([[:space:]]*gen_seed[[:space:]]*=).*/\1 22222  ; replica 2/' \
+  nvt_rep2.mdp
+
+1-4) verify:
+
+echo "=== REPLICA 2 NVT SETTINGS ==="
+
+grep -Ei \
+'^[[:space:]]*(nsteps|continuation|gen_vel|gen_temp|gen_seed|define|tc-grps)[[:space:]]*=' \
+nvt_rep2.mdp
+
+echo
+echo "=== INDEX GROUPS ==="
+
+grep '^\[' index_PAF_015M_ready.ndx
+
+echo
+echo "=== REQUIRED INPUT FILES ==="
+
+ls -lh \
+  em_PAF_015M.gro \
+  topol_PAF_015M_IONIZED.top \
+  index_PAF_015M_ready.ndx \
+  nvt_rep2.mdp \
+  npt_rep2.mdp \
+  md_rep2.mdp
+
+Step 2) NVT equilibration (200ps) 
+
+2-1) Generate PAF replica 2 NVT input
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep2 || exit 1
+
+gmx grompp \
+  -f nvt_rep2.mdp \
+  -c em_PAF_015M.gro \
+  -r em_PAF_015M.gro \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o nvt_PAF_015M_rep2.tpr \
+  -po nvt_PAF_015M_rep2_mdout.mdp
+
+2-2) Run NVT
+
+gmx mdrun \
+  -deffnm nvt_PAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+2-3) Verify NVT after completion
+
+echo "=== PAF REPLICA 2 NVT COMPLETION ==="
+
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error' \
+  nvt_PAF_015M_rep2.log | tail -n 10
+
+echo
+echo "=== OUTPUT FILES ==="
+ls -lh nvt_PAF_015M_rep2.{gro,cpt}
+
+Step 3) NPT equilibration (200 ps) 
+
+3-1) Verify NPT settings
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep2 || exit 1
+
+echo "=== NVT SAFETY CHECK ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  nvt_PAF_015M_rep2.log || true
+
+echo
+echo "=== NPT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  npt_rep2.mdp
+
+
+3-2) Generate the NPT input
+
+gmx grompp \
+  -f npt_rep2.mdp \
+  -c nvt_PAF_015M_rep2.gro \
+  -t nvt_PAF_015M_rep2.cpt \
+  -r em_PAF_015M.gro \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o npt_PAF_015M_rep2.tpr \
+  -po npt_PAF_015M_rep2_mdout.mdp
+
+
+3-3) Run NPT
+
+gmx mdrun \
+  -deffnm npt_PAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+3-4) Validate NPT thermodynamics
+
+echo "=== NPT COMPLETION ==="
+grep -Ei \
+  'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+  npt_PAF_015M_rep2.log | tail -n 15
+
+echo
+echo "=== TEMPERATURE, PRESSURE AND DENSITY ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_PAF_015M_rep2.edr \
+  -o npt_PAF_015M_rep2_thermo.xvg
+
+Step 4) MD production
+
+4-1) Verify completion and production settings
+
+cd <MD_REVISION_ROOT>/PAF_MMK/rep2 || exit 1
+
+echo "=== NPT COMPLETION ==="
+grep -Ei \
+'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+npt_PAF_015M_rep2.log | tail -n 15
+
+echo
+echo "=== PRODUCTION SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+md_rep2.mdp
+
+4-2) Generate the production TPR
+
+gmx grompp \
+  -f md_rep2.mdp \
+  -c npt_PAF_015M_rep2.gro \
+  -t npt_PAF_015M_rep2.cpt \
+  -p topol_PAF_015M_IONIZED.top \
+  -n index_PAF_015M_ready.ndx \
+  -o md_PAF_015M_rep2.tpr \
+  -po md_PAF_015M_rep2_mdout.mdp
+
+
+4-3) Verify
+
+pgrep -af 'gmx.*mdrun' || true
+ls md_PAF_015M_rep2.{log,cpt,xtc,edr,gro} 2>/dev/null || true
+df -h .
+
+4-4) Launch 60 ns production
+
+gmx mdrun \
+  -deffnm md_PAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15
