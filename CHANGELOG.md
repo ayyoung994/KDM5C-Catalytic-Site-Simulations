@@ -10,7 +10,7 @@
   calculation inputs.
 - Three recovered analysis and visualization notebooks.
 - Historical GROMACS and MM/GBSA command records.
-- Laboratory command documentation for 12 replicas
+- Command documentation for 12 replicas
   across four receptor–ligand systems.
 - File manifests and supporting provenance documentation.
 
