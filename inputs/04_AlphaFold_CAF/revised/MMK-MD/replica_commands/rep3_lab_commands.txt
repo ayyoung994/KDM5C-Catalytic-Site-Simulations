@@ -1,0 +1,198 @@
+CAF_MMK rep 3 (11.12 ~ 11.14)
+
+
+Step 1) Create the CAF replica 3 directory
+
+1-1) Create directory file
+
+cd <MD_REVISION_ROOT>/CAF_MMK || exit 1
+
+# Create separate directory
+mkdir rep3 || exit 1
+
+# Copy corrected minimized structure, topology and index
+cp rep2/em_CAF_015M.gro \
+   rep2/index_CAF_015M.ndx \
+   rep2/topol_CAF_015M_IONIZED.top \
+   rep3/
+
+# Copy ligand and restraint files
+cp -a \
+   rep2/mmk.itp \
+   rep2/mmk.prm \
+   rep2/posre.itp \
+   rep2/posre_MMK.itp \
+   rep3/
+
+# Copy force field
+cp -aL rep2/charmm36-jul2022.ff rep3/
+
+# Copy MDP templates
+cp rep2/nvt_rep2.mdp rep3/nvt_rep3.mdp
+cp rep2/npt_rep2.mdp rep3/npt_rep3.mdp
+cp rep2/md_rep2.mdp  rep3/md_rep3.mdp
+
+# Change independent velocity seed
+sed -i -E \
+  's/^([[:space:]]*gen_seed[[:space:]]*=).*/\1 33333  ; replica 3/' \
+  rep3/nvt_rep3.mdp
+
+1-2) Verify replica 3
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep3 || exit 1
+
+echo "=== REPLICA 3 SEED ==="
+grep -Ei \
+'^[[:space:]]*(continuation|gen_vel|gen_temp|gen_seed|define|tc-grps)[[:space:]]*=' \
+nvt_rep3.mdp
+
+echo
+echo "=== REQUIRED FILES ==="
+ls -lh \
+  em_CAF_015M.gro \
+  index_CAF_015M.ndx \
+  topol_CAF_015M_IONIZED.top \
+  nvt_rep3.mdp \
+  npt_rep3.mdp \
+  md_rep3.mdp
+
+echo
+echo "=== AVAILABLE DISK SPACE ==="
+df -h .
+
+Step 2) NVT equilibration (200 ps)
+
+2-1) Prepare replica 3 NVT input
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep3 || exit 1
+
+gmx grompp \
+  -f nvt_rep3.mdp \
+  -c em_CAF_015M.gro \
+  -r em_CAF_015M.gro \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o nvt_CAF_015M_rep3.tpr \
+  -po nvt_CAF_015M_rep3_mdout.mdp
+
+
+2-2) run NVT
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep3
+
+gmx mdrun \
+  -deffnm nvt_CAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+2-3) Verify NVT completion
+
+echo "=== NVT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error' \
+  nvt_CAF_015M_rep3.log | tail -n 15
+
+echo
+echo "=== NVT OUTPUTS ==="
+ls -lh \
+  nvt_CAF_015M_rep3.gro \
+  nvt_CAF_015M_rep3.cpt
+
+
+Step 3) NPT equilibration (200 ps)
+
+3-1) Prepare CAF replica 3 NPT (200 ps)
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep3 || exit 1
+
+echo "=== NVT SAFETY CHECK ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  nvt_CAF_015M_rep3.log || true
+
+echo
+echo "=== NPT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  npt_rep3.mdp
+
+3-2) generate the NPT input:
+
+gmx grompp \
+  -f npt_rep3.mdp \
+  -c nvt_CAF_015M_rep3.gro \
+  -t nvt_CAF_015M_rep3.cpt \
+  -r em_CAF_015M.gro \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o npt_CAF_015M_rep3.tpr \
+  -po npt_CAF_015M_rep3_mdout.mdp
+
+3-3) Run NPT
+
+gmx mdrun \
+  -deffnm npt_CAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+3-4) Validate NPT
+
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error' \
+  npt_CAF_015M_rep3.log | tail -n 15
+
+echo
+echo "=== TEMPERATURE, PRESSURE AND DENSITY ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_CAF_015M_rep3.edr \
+  -o npt_CAF_015M_rep3_thermo.xvg
+
+
+Step 4) MD Run
+
+4-1) Prepare CAF replica 3 production
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep3 || exit 1
+
+echo "=== NPT COMPLETION AND SAFETY ==="
+grep -Ei \
+'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+npt_CAF_015M_rep3.log | tail -n 15
+
+echo
+echo "=== PRODUCTION SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+md_rep3.mdp
+
+
+4-2) Generate the 60 ns production TPR
+
+gmx grompp \
+  -f md_rep3.mdp \
+  -c npt_CAF_015M_rep3.gro \
+  -t npt_CAF_015M_rep3.cpt \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o md_CAF_015M_rep3.tpr \
+  -po md_CAF_015M_rep3_mdout.mdp
+
+4-3) Launch CAF replica 3
+
+gmx mdrun \
+  -deffnm md_CAF_015M_rep3 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15

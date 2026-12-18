@@ -1,17 +1,27 @@
-# CAF–MMK replica 1: full recovered laboratory command note
+# CAF–MMK: historical laboratory command records
 
-December 2026 retrospective historical record. This is the original fuller laboratory command note supplied after the earlier November reconstructed CAF–MMK workflow archive. Local path prefixes are replaced with <MD_REVISION_ROOT>; the remaining original note bytes are retained. FILE_MANIFEST.tsv records source and released SHA-256 digests and path substitutions.
+This directory supplements the December 2026 revision archive with recovered laboratory command notes for all three replicas of the custom AlphaFold-derived receptor (CAF)–MMK system. These are historical command notes, not validated executable scripts or runtime logs. The notes are preserved except for substitution of the local directory prefix with `<MD_REVISION_ROOT>`. No simulation or numerical analysis was rerun to prepare this archive.
 
-## What is documented
+## Replica coverage
 
-The note covers inspection of the existing CAF preparation; restoration of water/ion molecule counts in a separate pre-ionization topology; nominal 0.15 M NaCl and neutralization with ion-placement seed 20261105; ionization verification commands; corrected energy minimization; restraint and index inspection and preparation; 200-ps NVT and NPT equilibration; and preparation and initial launch of the planned 60-ns production run.
+| Replica | File | Coverage |
+| --- | --- | --- |
+| 1 | [rep1_lab_commands_full.txt](rep1_lab_commands_full.txt) | Full recovered note: preparation inspection, pre-ionization topology adjustment, ionization, minimization, restraint and index preparation, equilibration and initial production launch |
+| 2 | [rep2_lab_commands.txt](rep2_lab_commands.txt) | Replica preparation, intended NVT seed 22222, NVT/NPT equilibration and intended production |
+| 3 | [rep3_lab_commands.txt](rep3_lab_commands.txt) | Replica preparation, intended NVT seed 33333, NVT/NPT equilibration and intended production |
 
-This source includes the initial production launch with -pme cpu (and -nb gpu). The earlier reconstructed protocol includes a recorded -pme gpu checkpoint continuation; the latter refers to the same replica, not an independent run. Preserve the two command records rather than substituting one for the other. Neither command note establishes successful execution or the precise historical runtime settings.
+Two supplied replica 3 attachments were byte-identical in the prior recovery audit; one copy is retained. The replica 1 note records nominal 0.15 M NaCl ionization with neutralization, ion-placement seed 20261105, 200-ps NVT and NPT equilibration, and planned 60-ns production. Its ion-placement seed is not an NVT velocity seed, which is not explicitly stated in the replica 1 note. Replicas 2 and 3 also document planned 60-ns production. Intended seed values do not establish effective velocity arrays.
 
-## Input associations
+## Initial production and checkpoint continuation
 
-COMMAND_INPUT_LINKS.tsv links the recorded NVT, NPT and production MDPs, processed MDPs, topology and index names to paths in the previously verified December input archive. PREPARATION_INPUT_LINKS.tsv separately links the recorded ion preprocessing and minimization input filenames. All associations are filename/path checks rather than proof of historical byte-level inputs, actual molecule counts, TPR selections or completed trajectories.
+The recovered replica 1 note documents initial production launch using `-nb gpu -pme cpu`. The earlier [reconstructed workflow](../reconstructed_workflow/) includes a recorded checkpoint continuation with `-pme gpu` for the same replica, not an independent simulation. Both records remain available as distinct historical evidence; neither proves execution, successful completion or the precise historical runtime settings.
 
-The earlier reconstructed protocol and helpers remain additional context; the original initial launch was missing from that earlier draft, which this note supplements. Replica 2 and replica 3 original laboratory notes are stored in the parent historical_replica_commands directory. The ion placement seed is not the NVT random velocity seed; distinct actual replica velocities must be established from separate effective input/TPR evidence.
+## Provenance and input associations
 
-This is reference material, not executable instructions. Do not run the source notes against existing or active simulation directories. No original input or output was modified, no simulation command was executed and no new numerical dataset was generated.
+- [FILE_MANIFEST.tsv](FILE_MANIFEST.tsv) records original and released SHA-256 hashes, byte sizes, local path substitution counts and duplicate-attachment decisions for the three notes.
+- [COMMAND_INPUT_LINKS.tsv](COMMAND_INPUT_LINKS.tsv) links nine NVT, NPT and production stages to the MDP, topology and index filenames in the previously verified December revision archive. All nine recorded processed-MDP filenames agree literally with the archived candidates.
+- [PREPARATION_INPUT_LINKS.tsv](PREPARATION_INPUT_LINKS.tsv) records seven replica 1 ion-preprocessing and minimization input/processed-MDP filename associations with the previously verified archive.
+
+## Reproduction limitations
+
+The input associations are filename/path checks, not proof of actual execution, historical byte-level inputs, molecule counts, compiled TPR dependencies, or actual processed parameters. Commands to inspect restraints, logs, velocities or settings do not establish their outputs. Do not execute these historical notes directly or overwrite archived simulation files. Independent reproduction requires a validated workspace, resolved dependencies, actual TPRs and trajectories, and verified frame and selection mappings. No original inputs or numerical outputs have been modified.

@@ -1,0 +1,232 @@
+CAF_MMK rep 2 (11.10 ~ 11.12)
+
+Step 1) Create CAF–MMK replica 2 directory
+
+1-1) Creation of directory file 
+
+cd <MD_REVISION_ROOT>/CAF_MMK || exit 1
+
+# Create separate replica 2 directory
+mkdir rep2 || exit 1
+
+# Copy validated starting files
+cp em_CAF_015M.gro \
+   index_CAF_015M.ndx \
+   topol_CAF_015M_IONIZED.top \
+   rep2/
+
+# Copy MDP templates with new names
+cp nvt_rep1.mdp rep2/nvt_rep2.mdp
+cp npt_rep1.mdp rep2/npt_rep2.mdp
+cp md_rep1.mdp  rep2/md_rep2.mdp
+
+
+1-2) Identify topology dependencies
+
+echo "=== TOPOLOGY INCLUDES ==="
+grep -n '^[[:space:]]*#include' \
+  topol_CAF_015M_IONIZED.top
+
+echo
+echo "=== AVAILABLE PARAMETER FILES ==="
+find . -maxdepth 1 -type f \
+  \( -name "*.itp" -o -name "*.prm" \) \
+  -printf '%f\n' | sort
+
+echo
+echo "=== FORCE FIELD DIRECTORIES ==="
+find . -maxdepth 1 -type d \
+  -name "*.ff" -printf '%f\n'
+
+echo
+echo "=== REPLICA 2 FILES ==="
+ls -lh rep2/
+
+
+1-3) Complete the replica 2 preparation
+
+cd <MD_REVISION_ROOT>/CAF_MMK || exit 1
+
+# Copy ligand parameters and position restraints
+cp -a \
+  mmk.itp \
+  mmk.prm \
+  posre.itp \
+  posre_MMK.itp \
+  rep2/
+
+# Copy CHARMM36 force field
+cp -aL charmm36-jul2022.ff rep2/
+
+# Set independent replica 2 velocity seed
+sed -i -E \
+  's/^([[:space:]]*gen_seed[[:space:]]*=).*/\1 22222  ; replica 2/' \
+  rep2/nvt_rep2.mdp
+
+1-4) Verify the replica 2 settings
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2 || exit 1
+
+echo "=== REPLICA 2 NVT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(continuation|gen_vel|gen_temp|gen_seed|define|tc-grps|nsteps)[[:space:]]*=' \
+nvt_rep2.mdp
+
+echo
+echo "=== COPIED TOPOLOGY DEPENDENCIES ==="
+ls -ld \
+  mmk.itp \
+  mmk.prm \
+  posre.itp \
+  posre_MMK.itp \
+  charmm36-jul2022.ff
+
+echo
+echo "=== STARTING STRUCTURE ==="
+ls -lh em_CAF_015M.gro \
+  topol_CAF_015M_IONIZED.top \
+  index_CAF_015M.ndx
+
+
+Step 2) NVT equilibration (200 ns)
+
+2-1) Generate CAF replica 2 NVT input
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2 || exit 1
+
+gmx grompp \
+  -f nvt_rep2.mdp \
+  -c em_CAF_015M.gro \
+  -r em_CAF_015M.gro \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o nvt_CAF_015M_rep2.tpr \
+  -po nvt_CAF_015M_rep2_mdout.mdp
+
+2-2) Run CAF replica 2 NVT
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2
+
+gmx mdrun \
+  -deffnm nvt_CAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+2-3) After NVT finishes
+
+echo "=== NVT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error' \
+  nvt_CAF_015M_rep2.log | tail -n 10
+
+echo
+echo "=== NVT OUTPUTS ==="
+ls -lh \
+  nvt_CAF_015M_rep2.gro \
+  nvt_CAF_015M_rep2.cpt
+
+Step 3) NPT equilibration (200 ps)
+
+3-1) Prepare CAF replica 2 NPT (200 ps)
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2 || exit 1
+
+echo "=== NPT SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+npt_rep2.mdp
+
+3-2) generate the NPT input
+
+gmx grompp \
+  -f npt_rep2.mdp \
+  -c nvt_CAF_015M_rep2.gro \
+  -t nvt_CAF_015M_rep2.cpt \
+  -r em_CAF_015M.gro \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o npt_CAF_015M_rep2.tpr \
+  -po npt_CAF_015M_rep2_mdout.mdp
+
+3-3) Run NPT
+
+gmx mdrun \
+  -deffnm npt_CAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+3-4) Check for errors and confirm NPT completion
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2
+
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+  npt_CAF_015M_rep2.log | tail -n 15
+
+3-5) Temperature, pressure, and density 
+
+echo "=== NPT THERMODYNAMIC ANALYSIS ==="
+
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_CAF_015M_rep2.edr \
+  -o npt_CAF_015M_rep2_thermo.xvg
+
+3-5) Verify NPT completion and production settings
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2
+
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:|LINCS WARNING|Fatal error|constraint error' \
+  npt_CAF_015M_rep2.log | tail -n 15
+
+echo
+echo "=== PRODUCTION SETTINGS ==="
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tc-grps|pcoupl|tau-p|ref-p)[[:space:]]*=' \
+  md_rep2.mdp
+
+
+Step 4) MD Production (60ns)
+
+4-1) Generate CAF replica 2 production input
+
+cd <MD_REVISION_ROOT>/CAF_MMK/rep2 || exit 1
+
+gmx grompp \
+  -f md_rep2.mdp \
+  -c npt_CAF_015M_rep2.gro \
+  -t npt_CAF_015M_rep2.cpt \
+  -p topol_CAF_015M_IONIZED.top \
+  -n index_CAF_015M.ndx \
+  -o md_CAF_015M_rep2.tpr \
+  -po md_CAF_015M_rep2_mdout.mdp
+
+4-2) Launch production
+
+echo "=== EXISTING REPLICA 2 OUTPUTS ==="
+ls md_CAF_015M_rep2.{log,cpt,xtc} 2>/dev/null || true
+
+echo "=== RUNNING GROMACS PROCESSES ==="
+pgrep -af 'gmx.*mdrun' || true
+
+
+4-3) Run MD production
+
+ gmx mdrun \
+  -deffnm md_CAF_015M_rep2 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15
