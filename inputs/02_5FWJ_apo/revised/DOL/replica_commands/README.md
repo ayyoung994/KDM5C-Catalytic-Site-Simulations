@@ -1,4 +1,4 @@
-# Corrected seven-fragment 5FWJ apo-derived–DOL historical laboratory command records
+# Corrected seven-fragment 5FWJ apo-derived–DOL command records
 
 December 2026 revision — recovered laboratory notes for all three replicas. Here apo-derived denotes the metal-depleted receptor used in the DOL complex, not ligand-free production MD.
 
