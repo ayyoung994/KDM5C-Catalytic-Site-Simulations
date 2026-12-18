@@ -1,0 +1,912 @@
+5fwj_apo_MMK rep1
+
+— Identify the chain breaks
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK
+
+python3 - <<'PY'
+from pathlib import Path
+from collections import OrderedDict
+from math import dist
+
+for filename in ["5fwj_apo.pdb", "5fwj_apo_repaired.pdb"]:
+    print(f"\n{'='*60}")
+    print(filename)
+    print("="*60)
+
+    residues = OrderedDict()
+    ter_count = 0
+    oxt_count = 0
+
+    for line in Path(filename).read_text().splitlines():
+        if line.startswith("TER"):
+            ter_count += 1
+
+        if not line.startswith("ATOM  "):
+            continue
+
+        atom = line[12:16].strip()
+        chain = line[21].strip() or "_"
+        resid = int(line[22:26])
+        key = (chain, resid, line[26])
+
+        if key not in residues:
+            residues[key] = {}
+
+        if atom in ("N", "C"):
+            residues[key][atom] = tuple(
+                float(line[i:i+8]) for i in (30, 38, 46)
+            )
+
+        if atom == "OXT":
+            oxt_count += 1
+
+    print("Residues:", len(residues))
+    print("TER records:", ter_count)
+    print("OXT atoms:", oxt_count)
+
+    keys = list(residues)
+
+    for previous, current in zip(keys[:-1], keys[1:]):
+        chain1, res1, _ = previous
+        chain2, res2, _ = current
+
+        if chain1 != chain2:
+            continue
+
+        atoms1 = residues[previous]
+        atoms2 = residues[current]
+
+        gap = res2 - res1 != 1
+        cn = None
+
+        if "C" in atoms1 and "N" in atoms2:
+            cn = dist(atoms1["C"], atoms2["N"])
+
+        if gap or (cn is not None and cn > 2.0):
+            distance = f"{cn:.2f} Å" if cn is not None else "N/A"
+
+            print(
+                f"BREAK: chain {chain1}, "
+                f"{res1} -> {res2}, "
+                f"C-N distance = {distance}"
+            )
+PY
+
+
+— Create the seven-fragment apo PDB
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK
+
+mkdir -p apo_fragment_fix
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("5fwj_apo_repaired.pdb")
+dst = Path("apo_fragment_fix/5fwj_apo_7fragments.pdb")
+
+if dst.exists():
+    raise SystemExit(f"File already exists: {dst}")
+
+records = []
+previous = None
+residues = set()
+breaks = []
+
+atoms = [line for line in src.read_text().splitlines()
+         if line.startswith("ATOM  ")]
+
+for line in atoms:
+    chain = line[21]
+    resid = int(line[22:26])
+    key = (chain, resid, line[26])
+
+    if previous is not None and key != previous:
+        old_chain, old_resid, _ = previous
+
+        if chain != old_chain or resid != old_resid + 1:
+            records.append("TER")
+            breaks.append((old_chain, old_resid, chain, resid))
+
+    records.append(line)
+    residues.add(key)
+    previous = key
+
+records.extend(["TER", "END"])
+
+assert len(residues) == 864, len(residues)
+assert len(breaks) == 6, breaks
+assert len(atoms) == sum(x.startswith("ATOM  ") for x in records)
+
+dst.write_text("\n".join(records) + "\n")
+
+print("Created:", dst)
+print("Protein residues:", len(residues))
+print("Protein fragments:", len(breaks) + 1)
+print("TER records:", records.count("TER"))
+
+for a, r1, b, r2 in breaks:
+    print(f"  {a}:{r1} -> {b}:{r2}")
+
+print("Original files unchanged.")
+PY
+
+
+— Generate the corrected protein topology
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+ff = Path("charmm36-jul2022.ff")
+
+for filename in ["aminoacids.n.tdb", "aminoacids.c.tdb"]:
+    path = ff / filename
+    print(f"\n=== {filename} ===")
+
+    sections = re.findall(
+        r"^\[\s*([^\]]+?)\s*\]",
+        path.read_text(),
+        re.MULTILINE
+    )
+
+    internal = {
+        "delete", "replace", "add", "bonds",
+        "angles", "dihedrals", "impropers",
+        "exclusions", "pairs"
+    }
+
+    for section in sections:
+        if section.lower() not in internal:
+            print(section)
+PY
+
+
+— Check the actual terminal residues
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK
+
+python3 - <<'PY'
+from pathlib import Path
+
+pdb = Path("apo_fragment_fix/5fwj_apo_7fragments.pdb")
+fragments = []
+current = []
+
+for line in pdb.read_text().splitlines():
+    if line.startswith("ATOM  "):
+        key = (
+            line[17:20].strip(),
+            line[21],
+            line[22:26].strip()
+        )
+        if not current or current[-1] != key:
+            current.append(key)
+
+    elif line.startswith("TER"):
+        if current:
+            fragments.append(current)
+            current = []
+
+for i, fragment in enumerate(fragments, 1):
+    first, last = fragment[0], fragment[-1]
+    print(
+        f"Fragment {i}: "
+        f"{first[1]} {first[0]}{first[2]} "
+        f"to {last[0]}{last[2]}"
+    )
+PY
+
+Generate the topology
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+ln -s ../charmm36-jul2022.ff charmm36-jul2022.ff
+
+gmx pdb2gmx \
+  -f 5fwj_apo_7fragments.pdb \
+  -o 5fwj_apo_7frag_processed.gro \
+  -p topol_7frag.top \
+  -i posre_7frag.itp \
+  -ff charmm36-jul2022 \
+  -water tip3p \
+  -chainsep ter \
+  -merge no \
+  -ter \
+  -ignh
+
+
+
+After pdb2gmx finishes
+
+grep -A 12 '^\[ molecules \]' topol_7frag.top
+
+ls -lh *Protein*.itp
+
+regenerate it with the planned terminal choices
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+printf '0\n1\n1\n1\n1\n0\n0\n1\n1\n1\n1\n1\n1\n0\n' | \
+gmx pdb2gmx \
+  -f 5fwj_apo_7fragments.pdb \
+  -o 5fwj_apo_7frag_neutral.gro \
+  -p topol_7frag_neutral.top \
+  -i posre_7frag_neutral.itp \
+  -ff charmm36-jul2022 \
+  -water tip3p \
+  -chainsep ter \
+  -merge no \
+  -ter \
+  -ignh \
+  2>&1 | tee pdb2gmx_neutral.log
+
+Verify the result
+
+grep -E 'Start terminus|End terminus|Total charge in system|There are 7 chains' \
+  pdb2gmx_neutral.log
+
+
+— Add MMK to the corrected protein
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+echo "=== LIGAND FILES ==="
+ls -lh ../mmk.itp ../mmk.prm ../posre_mmk.itp \
+  ../MMK.pdb ../MMK_1.pdb ../mmk_ini.pdb
+
+echo "=== ORIGINAL TOPOLOGY INCLUDES ==="
+grep -nEi 'include|MMK|POSRES_LIG' ../topol.top | head -n 35
+
+echo "=== CORRECTED TOPOLOGY INCLUDES ==="
+grep -nEi 'include|molecules' topol_7frag_neutral.top | head -n 35
+
+echo "=== LIGAND PDB PREVIEW ==="
+head -n 5 ../MMK.pdb
+head -n 5 ../mmk_ini.pdb
+
+
+— Combine the corrected protein and MMK
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+cp -n ../mmk.itp ../mmk.prm ../posre_mmk.itp .
+
+python3 - <<'PY'
+from pathlib import Path
+
+protein = Path("5fwj_apo_7frag_neutral.gro")
+ligand = Path("../mmk_ini.pdb")
+itp = Path("mmk.itp")
+topology = Path("topol_7frag_neutral.top")
+
+out_gro = Path("apo_MMK_7frag_combined.gro")
+out_top = Path("topol_apo_MMK_7frag.top")
+
+if out_gro.exists() or out_top.exists():
+    raise SystemExit("Output already exists. No files overwritten.")
+
+# Read processed protein
+gro = protein.read_text().splitlines()
+n_protein = int(gro[1])
+assert n_protein == 13820
+
+protein_atoms = gro[2:2+n_protein]
+box = gro[2+n_protein]
+
+# Read ligand atom names from MMK topology
+names = []
+in_atoms = False
+
+for line in itp.read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if s.startswith("["):
+        in_atoms = s.replace(" ", "").lower() == "[atoms]"
+        continue
+
+    if in_atoms and s:
+        parts = s.split()
+        names.append(parts[4])
+
+# Read original MMK coordinates
+ligand_lines = [
+    line for line in ligand.read_text().splitlines()
+    if line.startswith(("ATOM  ", "HETATM"))
+]
+
+pdb_names = [line[12:16].strip() for line in ligand_lines]
+
+print("Protein atoms:", n_protein)
+print("MMK topology atoms:", len(names))
+print("MMK PDB atoms:", len(pdb_names))
+
+if len(names) != 48 or names != pdb_names:
+    for i, (a, b) in enumerate(zip(names, pdb_names), 1):
+        if a != b:
+            print(f"Mismatch atom {i}: topology={a}, PDB={b}")
+    raise SystemExit("MMK atom names/order do not match. Stopping.")
+
+# Convert MMK coordinates: Angstrom to nm
+ligand_gro = []
+
+for j, line in enumerate(ligand_lines, 1):
+    name = line[12:16].strip()
+    x = float(line[30:38]) / 10
+    y = float(line[38:46]) / 10
+    z = float(line[46:54]) / 10
+
+    ligand_gro.append(
+        f"{865:5d}{'MMK':<5}{name:>5}"
+        f"{n_protein+j:5d}"
+        f"{x:8.3f}{y:8.3f}{z:8.3f}"
+    )
+
+# Write combined GRO
+combined = [
+    "5FWJ apo-MMK corrected 7-fragment system",
+    str(n_protein + len(ligand_gro)),
+    *protein_atoms,
+    *ligand_gro,
+    box
+]
+
+# Prepare combined topology
+top = topology.read_text()
+
+ff = '#include "./charmm36-jul2022.ff/forcefield.itp"'
+water = '; Include water topology'
+
+assert top.count(ff) == 1
+assert top.count(water) == 1
+assert top.rstrip().splitlines()[-1].split() == [
+    "Protein_chain_B4", "1"
+]
+
+top = top.replace(ff, ff + '\n#include "mmk.prm"', 1)
+
+ligand_include = '''
+; MMK ligand
+#include "mmk.itp"
+
+#ifdef POSRES_LIG
+#include "posre_mmk.itp"
+#endif
+
+'''
+
+top = top.replace(water, ligand_include + water, 1)
+top = top.rstrip() + "\nMMK                  1\n"
+
+out_gro.write_text("\n".join(combined) + "\n")
+out_top.write_text(top)
+
+print("\nSUCCESS")
+print("Combined atoms:", n_protein + len(ligand_gro))
+print("Combined GRO:", out_gro)
+print("Combined topology:", out_top)
+print("MMK atom ordering verified.")
+print("Original files unchanged.")
+PY
+
+
+
+— Verify the combined files
+
+echo "=== COMBINED COORDINATES ==="
+head -n 2 apo_MMK_7frag_combined.gro
+
+echo "=== COMBINED TOPOLOGY ==="
+tail -n 12 topol_apo_MMK_7frag.top
+
+echo "=== LIGAND INCLUDES ==="
+grep -nE 'mmk.prm|mmk.itp|posre_mmk.itp' \
+  topol_apo_MMK_7frag.top
+
+— Create the simulation box and add water
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+Create the simulation box
+
+gmx editconf \
+  -f apo_MMK_7frag_combined.gro \
+  -o apo_MMK_7frag_box.gro \
+  -c \
+  -d 1.0 \
+  -bt dodecahedron
+
+
+Prepare a separate topology for solvation
+
+cp -n topol_apo_MMK_7frag.top topol_apo_MMK_015M.top
+
+
+Add TIP3P water
+
+gmx solvate \
+  -cp apo_MMK_7frag_box.gro \
+  -cs spc216.gro \
+  -o apo_MMK_7frag_solv.gro \
+  -p topol_apo_MMK_015M.top
+
+
+Verify the results
+
+echo "=== SOLVATED TOPOLOGY ==="
+tail -n 14 topol_apo_MMK_015M.top
+
+echo "=== SOLVATED ATOM COUNT ==="
+head -n 2 apo_MMK_7frag_solv.gro
+
+
+— Generate the new ionization input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+cp topol_apo_MMK_015M.top topol_apo_MMK_preion_backup.top
+
+gmx grompp \
+  -f ../em.mdp \
+  -c apo_MMK_7frag_solv.gro \
+  -p topol_apo_MMK_015M.top \
+  -o ions_7frag_015M.tpr
+
+
+— Add 0.15 M NaCl
+
+
+printf "SOL\n" | gmx genion \
+  -s ions_7frag_015M.tpr \
+  -o apo_MMK_7frag_ions_015M.gro \
+  -p topol_apo_MMK_015M.top \
+  -pname NA \
+  -nname CL \
+  -neutral \
+  -conc 0.15
+
+
+— Verify ionization
+
+echo "=== NEW IONIZED TOPOLOGY ==="
+tail -n 15 topol_apo_MMK_015M.top
+
+echo "=== NEW ATOM COUNT ==="
+head -n 2 apo_MMK_7frag_ions_015M.gro
+
+
+— Identify the missing dihedral
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+python3 - <<'PY'
+from pathlib import Path
+
+p = Path("topol_7frag_neutral_Protein_chain_B3.itp")
+lines = p.read_text().splitlines()
+
+print("=== ERROR LOCATION ===")
+for i in range(9518, 9530):
+    print(f"{i}: {lines[i-1]}")
+
+print("\n=== ATOMS INVOLVED IN THE MISSING DIHEDRAL ===")
+
+section = None
+target = {"1", "4", "14", "16"}
+
+for line in lines:
+    content = line.split(";", 1)[0].strip()
+
+    if content.startswith("["):
+        section = content.strip("[] ").lower()
+        continue
+
+    if section == "atoms" and content:
+        parts = content.split()
+        if parts[0] in target:
+            print(line.strip())
+
+print("\n=== FIRST 25 ATOMS OF FRAGMENT B3 ===")
+
+section = None
+count = 0
+
+for line in lines:
+    content = line.split(";", 1)[0].strip()
+
+    if content.startswith("["):
+        section = content.strip("[] ").lower()
+        continue
+
+    if section == "atoms" and content:
+        print(line.strip())
+        count += 1
+        if count == 25:
+            break
+PY
+
+— Add a local parameter correction
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+python3 - <<'PY'
+from pathlib import Path
+
+ff = Path("charmm36-jul2022.ff/ffbonded.itp")
+original = Path("topol_apo_MMK_015M.top")
+patched = Path("topol_apo_MMK_015M_patch.top")
+parameter = Path("ff_NH2_proline_patch.itp")
+
+if patched.exists() or parameter.exists():
+    raise SystemExit("Patch files already exist; refusing to overwrite.")
+
+section = None
+analogues = []
+
+for line in ff.read_text().splitlines():
+    content = line.split(";", 1)[0].strip()
+
+    if content.startswith("["):
+        section = content.strip("[] ").lower()
+        continue
+
+    parts = content.split()
+
+    if section == "dihedraltypes" and parts[:5] == [
+        "NH2", "CT1", "C", "NH1", "9"
+    ]:
+        analogues.append(parts)
+
+print("Existing analogous CHARMM36 parameters:")
+for item in analogues:
+    print(" ".join(item))
+
+if not any(
+    len(p) >= 8 and float(p[5]) == 0
+    and float(p[6]) == 0 and int(p[7]) == 1
+    for p in analogues
+):
+    raise SystemExit("Expected zero-strength analogue not found. No files changed.")
+
+top = original.read_text()
+marker = '#include "mmk.prm"'
+
+if top.count(marker) != 1:
+    raise SystemExit("Unexpected topology layout. No files changed.")
+
+parameter.write_text(
+    "; Local CHARMM36 terminal-proline correction by analogy\n"
+    "; THR463(NH2)-PRO464(N)\n"
+    "[ dihedraltypes ]\n"
+    "NH2 CT1 C N 9 0.000000 0.000000 1\n"
+)
+
+top = top.replace(
+    marker,
+    marker + '\n#include "ff_NH2_proline_patch.itp"',
+    1
+)
+
+patched.write_text(top)
+
+print("\nSUCCESS: Local parameter correction created.")
+print("Original topology preserved.")
+PY
+
+
+— Create an ionization-only MDP
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+cat > ions_only.mdp <<'EOF'
+; Only for generating the input to gmx genion
+; Never use this file for an actual simulation
+
+integrator     = steep
+nsteps         = 1
+emtol          = 1000.0
+
+cutoff-scheme  = Verlet
+nstlist        = 20
+rlist          = 1.2
+
+coulombtype    = Cut-off
+rcoulomb       = 1.2
+
+vdwtype        = Cut-off
+rvdw           = 1.2
+
+constraints    = none
+pbc            = xyz
+EOF
+
+
+— Generate the ionization input without -maxwarn
+
+gmx grompp \
+  -f ions_only.mdp \
+  -c apo_MMK_7frag_solv.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -o ions_7frag_015M.tpr
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+cat > ions_only.mdp <<'EOF'
+; Ion placement input only — do not run mdrun
+integrator     = steep
+nsteps         = 5000
+emtol          = 1000.0
+emstep         = 0.01
+
+; Temporary electrostatics for genion input
+cutoff-scheme  = Verlet
+nstlist        = 20
+coulombtype    = Cut-off
+rcoulomb       = 1.2
+
+vdwtype        = Switch
+rvdw-switch    = 1.0
+rvdw           = 1.2
+
+pbc            = xyz
+constraints    = none
+EOF
+
+gmx grompp \
+  -f ions_only.mdp \
+  -c apo_MMK_7frag_solv.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -o ions_7frag_015M.tpr
+
+
+Run this command
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+sed -i \
+  's/^vdwtype[[:space:]]*=[[:space:]]*Switch/vdwtype = Cut-off\nvdw-modifier = Potential-switch/' \
+  ions_only.mdp
+
+gmx grompp \
+  -f ions_only.mdp \
+  -c apo_MMK_7frag_solv.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -o ions_7frag_015M.tpr
+
+
+— Add 0.15 M NaCl
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+printf "SOL\n" | gmx genion \
+  -s ions_7frag_015M.tpr \
+  -o apo_MMK_7frag_ions_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -pname NA \
+  -nname CL \
+  -neutral \
+  -conc 0.15
+
+After ionization
+
+echo "=== UPDATED TOPOLOGY ==="
+tail -n 15 topol_apo_MMK_015M_patch.top
+
+echo "=== FINAL ATOM COUNT ==="
+head -n 2 apo_MMK_7frag_ions_015M.gro
+
+— Energy minimization (EM)
+
+Generate the EM input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+gmx grompp \
+  -f ../em.mdp \
+  -c apo_MMK_7frag_ions_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -o em_7frag_015M.tpr
+
+
+Rerun EM with PME on the CPU
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+gmx mdrun \
+  -deffnm em_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme cpu
+
+
+After EM completes, check:
+
+grep -Ei 'converged|Fmax|LINCS WARNING|Fatal error|Finished mdrun' \
+  em_7frag_015M.log | tail -n 20
+
+— NVT equilibration (200 ps)
+
+Create the correct index file
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+python3 - <<'PY'
+from pathlib import Path
+
+lines = Path("em_7frag_015M.gro").read_text().splitlines()
+n = int(lines[1])
+
+groups = {
+    "System": list(range(1, n + 1)),
+    "Protein_MMK": [],
+    "Water_and_ions": []
+}
+
+for i, line in enumerate(lines[2:2+n], 1):
+    residue = line[5:10].strip()
+
+    if residue in ("SOL", "NA", "CL"):
+        groups["Water_and_ions"].append(i)
+    else:
+        groups["Protein_MMK"].append(i)
+
+assert n == 137910
+assert len(groups["Protein_MMK"]) == 13868
+assert len(groups["Water_and_ions"]) == 124042
+
+with open("index_7frag_015M.ndx", "w") as f:
+    for name, atoms in groups.items():
+        f.write(f"[ {name} ]\n")
+        for j in range(0, len(atoms), 15):
+            f.write(" ".join(map(str, atoms[j:j+15])) + "\n")
+
+for name, atoms in groups.items():
+    print(name, len(atoms))
+PY
+
+
+Verify the positional-restraint includes
+
+grep -nE 'POSRES|posre' \
+  topol_7frag_neutral_Protein_chain_*.itp \
+  topol_apo_MMK_015M_patch.top | head -n 35
+
+Generate the NVT input
+
+gmx grompp \
+  -f ../nvt_rep1.mdp \
+  -c em_7frag_015M.gro \
+  -r em_7frag_015M.gro \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o nvt_rep1_7frag_015M.tpr
+
+
+NVT can run using:
+
+gmx mdrun \
+  -deffnm nvt_rep1_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu
+
+
+Identify that atom
+
+sed -n '13833p' em_7frag_015M.gro
+
+
+Verify NVT temperature and outputs
+
+ls -lh \
+  nvt_rep1_7frag_015M.gro \
+  nvt_rep1_7frag_015M.cpt \
+  nvt_rep1_7frag_015M.edr
+
+printf 'Temperature\n0\n' | gmx energy \
+  -f nvt_rep1_7frag_015M.edr \
+  -o nvt_temperature_7frag_015M.xvg
+
+
+— NPT equilibration (200 ps)
+
+— Verify the NPT settings
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+grep -Ei '^(integrator|nsteps|dt|continuation|gen_vel|define|tcoupl|tc-grps|ref-t|pcoupl|ref-p|refcoord-scaling)' \
+  ../npt_rep1.mdp
+
+
+— Generate the NPT input
+
+gmx grompp \
+  -f ../npt_rep1.mdp \
+  -c nvt_rep1_7frag_015M.gro \
+  -r em_7frag_015M.gro \
+  -t nvt_rep1_7frag_015M.cpt \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o npt_rep1_7frag_015M.tpr
+
+
+run NPT with:
+
+gmx mdrun \
+  -deffnm npt_rep1_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu
+
+— Verify NPT temperature, pressure, density and volume
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+printf 'Temperature\nPressure\nDensity\nVolume\n0\n' | \
+gmx energy \
+  -f npt_rep1_7frag_015M.edr \
+  -o npt_properties_7frag_015M.xvg
+
+
+One additional safety check
+
+grep -Ei 'LINCS WARNING|constraint error|Fatal error' \
+  npt_rep1_7frag_015M.log | tail -n 20
+
+
+— Prepare production replica 1 (60 ns)
+
+
+Inspect the production settings
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+grep -Ei '^[[:space:]]*(integrator|dt|nsteps|continuation|gen_vel|define|tcoupl|tc-grps|pcoupl|ref-p|constraints)[[:space:]]*=' \
+  ../md_rep1.mdp
+
+
+Prepare the first production input
+
+gmx grompp \
+  -f ../md_rep1.mdp \
+  -c npt_rep1_7frag_015M.gro \
+  -t npt_rep1_7frag_015M.cpt \
+  -p topol_apo_MMK_015M_patch.top \
+  -n index_7frag_015M.ndx \
+  -o md_rep1_7frag_015M.tpr
+
+
+Start production MD
+
+df -h .
+
+launch replica 1:
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix
+
+gmx mdrun \
+  -deffnm md_rep1_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15
+
+
+
+
