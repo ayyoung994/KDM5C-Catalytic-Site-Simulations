@@ -1,0 +1,10 @@
+Stage	Role	Recorded_filename	Previously_verified_archive_path	Status
+ion_preprocessing	MDP	ions.mdp	inputs/03_AlphaFold_PAF/revised/MMK-MD/mdp/ions.mdp	MATCH_PATH_ONLY
+ion_preprocessing	Coordinates	solv.gro	inputs/03_AlphaFold_PAF/revised/MMK-MD/structures/solv.gro	MATCH_PATH_ONLY
+ion_preprocessing	Topology	topol_PAF_015M_preion.top	inputs/03_AlphaFold_PAF/revised/MMK-MD/topology/topol_PAF_015M_preion.top	MATCH_PATH_ONLY
+ion_preprocessing	Processed_MDP	ions_PAF_015M_mdout.mdp	inputs/03_AlphaFold_PAF/revised/MMK-MD/mdp/ions_PAF_015M_mdout.mdp	MATCH_PATH_ONLY
+energy_minimization	MDP	<MD_REVISION_ROOT>/CAF_MMK/em.mdp	inputs/04_AlphaFold_CAF/revised/MMK-MD/mdp/em.mdp	MATCH_PATH_ONLY
+energy_minimization	Coordinates	solv_ions_PAF_015M.gro	inputs/03_AlphaFold_PAF/revised/MMK-MD/structures/solv_ions_PAF_015M.gro	MATCH_PATH_ONLY
+energy_minimization	Topology	topol_PAF_015M_IONIZED.top	inputs/03_AlphaFold_PAF/revised/MMK-MD/topology/topol_PAF_015M_IONIZED.top	MATCH_PATH_ONLY
+energy_minimization	Processed_MDP	em_PAF_015M_mdout.mdp	inputs/03_AlphaFold_PAF/revised/MMK-MD/mdp/em_PAF_015M_mdout.mdp	MATCH_PATH_ONLY
+energy_minimization	Restraint_reference_coordinate	solv_ions_PAF_015M.gro	inputs/03_AlphaFold_PAF/revised/MMK-MD/structures/solv_ions_PAF_015M.gro	MATCH_PATH_ONLY
