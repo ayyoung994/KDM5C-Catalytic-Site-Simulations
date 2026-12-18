@@ -6,13 +6,13 @@
   and CAF systems with MMK and DOL.
 - Recovered historical 0–60 ns structural and ligand
   analysis datasets.
-- Historical MM/GBSA results and supporting
+- MM/GBSA results and supporting
   calculation inputs.
 - Three recovered analysis and visualization notebooks.
-- Historical GROMACS and MM/GBSA command records.
+- GROMACS and MM/GBSA command records.
 - Command documentation for 12 replicas
   across four receptor–ligand systems.
-- File manifests and supporting provenance documentation.
+- File manifests and supporting documentation.
 
 ### Verified
 
