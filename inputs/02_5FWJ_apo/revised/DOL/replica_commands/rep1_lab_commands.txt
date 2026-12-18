@@ -1,0 +1,1968 @@
+5FWJ apo–DOL replica 1
+
+
+
+— Check whether the original DOL pose matches the corrected receptor
+
+python3 - <<'PY'
+from pathlib import Path
+
+files = {
+    "Original DOL ligand":
+        Path("<MD_ROOT>/5fwj_apo/Rep1/DOL.pdb"),
+    "Original DOL protein":
+        Path("<MD_ROOT>/5fwj_apo/Rep1/5fwj_repaired.pdb"),
+    "Corrected 5FWJ protein":
+        Path("<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/5fwj_apo_7fragments.pdb"),
+}
+
+for label, path in files.items():
+    print(f"\n=== {label} ===")
+
+    if not path.exists():
+        print("FILE MISSING:", path)
+        continue
+
+    atoms = [
+        line for line in path.read_text().splitlines()
+        if line.startswith(("ATOM  ", "HETATM"))
+    ]
+
+    print("File:", path.name)
+    print("Atom records:", len(atoms))
+    print("First 5 atoms:")
+
+    for line in atoms[:5]:
+        print(line[:78])
+PY
+
+
+— Verify protein coordinates and DOL placement
+
+python3 - <<'PY'
+from pathlib import Path
+import numpy as np
+
+old = Path("<MD_ROOT>/5fwj_apo/Rep1/5fwj_repaired.pdb")
+new = Path("<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/5fwj_apo_7fragments.pdb")
+lig = Path("<MD_ROOT>/5fwj_apo/Rep1/DOL.pdb")
+
+def read_atoms(path):
+    atoms = []
+    for line in path.read_text().splitlines():
+        if line.startswith(("ATOM  ", "HETATM")):
+            atoms.append({
+                "name": line[12:16].strip(),
+                "res": line[17:20].strip(),
+                "chain": line[21].strip(),
+                "resid": int(line[22:26]),
+                "xyz": np.array([
+                    float(line[i:i+8])
+                    for i in (30, 38, 46)
+                ])
+            })
+    return atoms
+
+a = read_atoms(old)
+b = read_atoms(new)
+d = read_atoms(lig)
+
+print("=== PROTEIN COORDINATE COMPARISON ===")
+print("Original atoms:", len(a))
+print("Corrected atoms:", len(b))
+
+assert len(a) == len(b)
+
+keys = lambda atoms: [
+    (x["chain"], x["resid"], x["res"], x["name"])
+    for x in atoms
+]
+
+assert keys(a) == keys(b), "Atom identities/order differ!"
+
+diff = np.array([
+    np.linalg.norm(x["xyz"] - y["xyz"])
+    for x, y in zip(a, b)
+])
+
+print(f"Maximum coordinate difference: {diff.max():.6f} Å")
+print(f"Atoms differing by >0.001 Å: {(diff > 0.001).sum()}")
+
+print("\n=== DOL PLACEMENT ===")
+print("DOL atom records:", len(d))
+
+pocket21 = {
+    440, 442, 443, 495, 496, 501, 503,
+    510, 511, 512, 514, 515, 516, 517,
+    522, 524, 532, 534, 602, 614, 616
+}
+
+for chain in ("A", "B"):
+    pocket = [
+        x for x in b
+        if x["chain"] == chain
+        and x["resid"] in pocket21
+        and not x["name"].startswith("H")
+    ]
+
+    if not pocket:
+        print(f"Chain {chain}: pocket selection empty")
+        continue
+
+    distances = [
+        (np.linalg.norm(x["xyz"] - y["xyz"]), x["resid"])
+        for x in pocket for y in d
+    ]
+
+    minimum, residue = min(distances)
+
+    print(
+        f"Chain {chain}: nearest DOL-pocket distance "
+        f"= {minimum:.3f} Å (residue {residue})"
+    )
+PY
+
+— Verify DOL atom mapping
+
+cd <MD_ROOT>/5fwj_apo/Rep1 || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+pdb = Path("DOL.pdb")
+itp = Path("dol.itp")
+mol2 = Path("DOL_fix.mol2")
+
+# PDB atoms
+pdb_atoms = [
+    line for line in pdb.read_text().splitlines()
+    if line.startswith(("ATOM  ", "HETATM"))
+]
+
+# GROMACS topology atoms
+section = None
+top_atoms = []
+
+for line in itp.read_text().splitlines():
+    line = line.split(";")[0].strip()
+
+    if not line:
+        continue
+
+    if line.startswith("["):
+        section = line.strip("[] ").lower()
+        continue
+
+    if section == "atoms" and not line.startswith("#"):
+        parts = line.split()
+        if len(parts) >= 8:
+            top_atoms.append(parts)
+
+# MOL2 atoms
+mol2_atoms = []
+inside = False
+
+for line in mol2.read_text().splitlines():
+    if line.startswith("@<TRIPOS>ATOM"):
+        inside = True
+        continue
+
+    if line.startswith("@<TRIPOS>") and inside:
+        break
+
+    if inside and line.strip():
+        mol2_atoms.append(line.split())
+
+print("=== DOL ATOM COUNTS ===")
+print("PDB atoms:", len(pdb_atoms))
+print("ITP atoms:", len(top_atoms))
+print("MOL2 atoms:", len(mol2_atoms))
+
+print("\n=== FIRST 8 PDB ATOMS ===")
+for line in pdb_atoms[:8]:
+    print(line[12:16].strip(), line[76:78].strip())
+
+print("\n=== FIRST 8 ITP ATOMS ===")
+for p in top_atoms[:8]:
+    print("Atom number:", p[0], "Name:", p[4], "Type:", p[1])
+
+print("\n=== FIRST 8 MOL2 ATOMS ===")
+for p in mol2_atoms[:8]:
+    print("Atom number:", p[0], "Name:", p[1], "Type:", p[5])
+PY
+
+— Verify complete DOL atom ordering
+
+
+cd <MD_ROOT>/5fwj_apo/Rep1 || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+import numpy as np
+
+# PDB
+pdb = []
+for line in Path("DOL.pdb").read_text().splitlines():
+    if line.startswith(("ATOM  ", "HETATM")):
+        pdb.append((
+            line[76:78].strip().upper(),
+            np.array([float(line[i:i+8]) for i in (30,38,46)])
+        ))
+
+# MOL2
+mol2 = []
+inside = False
+
+for line in Path("DOL_fix.mol2").read_text().splitlines():
+    if line.startswith("@<TRIPOS>ATOM"):
+        inside = True
+        continue
+    if inside and line.startswith("@<TRIPOS>"):
+        break
+    if inside and line.strip():
+        p = line.split()
+        element = p[5].split(".")[0].upper()
+        mol2.append((
+            element,
+            np.array([float(x) for x in p[2:5]])
+        ))
+
+# ITP
+itp = []
+section = None
+
+for line in Path("dol.itp").read_text().splitlines():
+    line = line.split(";")[0].strip()
+    if not line or line.startswith("#"):
+        continue
+    if line.startswith("["):
+        section = line.strip("[] ").lower()
+        continue
+    if section == "atoms":
+        p = line.split()
+        if len(p) >= 8:
+            itp.append((p[4], float(p[7])))
+
+pdb_heavy = pdb
+mol2_heavy = [x for x in mol2 if x[0] != "H"]
+itp_heavy = [x for x in itp if x[1] > 2]
+
+print("=== DOL HEAVY-ATOM COUNTS ===")
+print("PDB:", len(pdb_heavy))
+print("MOL2:", len(mol2_heavy))
+print("ITP:", len(itp_heavy))
+
+assert len(pdb_heavy) == len(mol2_heavy) == len(itp_heavy) == 25
+
+pdb_seq = [x[0] for x in pdb_heavy]
+mol2_seq = [x[0] for x in mol2_heavy]
+itp_seq = [x[0][0].upper() for x in itp_heavy]
+
+print("\n=== ORDER COMPARISON ===")
+print("PDB vs MOL2:", pdb_seq == mol2_seq)
+print("PDB vs ITP:", pdb_seq == itp_seq)
+
+print("\n=== ATOM-BY-ATOM CHECK ===")
+for i, (a,b,c) in enumerate(zip(pdb_seq,mol2_seq,itp_seq),1):
+    status = "OK" if a == b == c else "MISMATCH"
+    print(f"{i:2d}: PDB={a:2s} MOL2={b:2s} ITP={c:2s} {status}")
+
+print("\n=== PDB-MOL2 COORDINATE COMPARISON ===")
+diff = np.array([
+    np.linalg.norm(a[1]-b[1])
+    for a,b in zip(pdb_heavy,mol2_heavy)
+])
+
+print(f"Mean difference: {diff.mean():.4f} Å")
+print(f"Maximum difference: {diff.max():.4f} Å")
+PY
+
+— Create our corrected DOL working directory
+
+
+set -euo pipefail
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+DOL="<MD_ROOT>/5fwj_apo/Rep1"
+OUT="<MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected"
+
+# Prevent accidental overwrite
+if [ -e "$OUT" ]; then
+    echo "STOP: Output folder already exists: $OUT"
+else
+    mkdir "$OUT"
+
+    # Corrected seven-fragment protein
+    cp "$SRC/5fwj_apo_7frag_neutral.gro" "$OUT/"
+    cp "$SRC"/topol_7frag_neutral_Protein_chain_*.itp "$OUT/"
+    cp "$SRC/ff_NH2_proline_patch.itp" "$OUT/"
+
+    # Original DOL ligand and parameters
+    cp "$DOL/DOL.pdb" "$OUT/"
+    cp "$DOL/DOL_fix.mol2" "$OUT/"
+    cp "$DOL/dol.itp" "$OUT/"
+    cp "$DOL/dol.prm" "$OUT/"
+
+    # Reference force-field directory
+    ln -s "$(readlink -f "$SRC/charmm36-jul2022.ff")" \
+      "$OUT/charmm36-jul2022.ff"
+
+    echo "=== CORRECTED DOL WORKSPACE ==="
+    ls -lh "$OUT"
+fi
+
+— Create the combined coordinate file
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+import numpy as np
+
+protein_file = Path("5fwj_apo_7frag_neutral.gro")
+mol2_file = Path("DOL_fix.mol2")
+itp_file = Path("dol.itp")
+output = Path("5fwj_DOL_7frag_unboxed.gro")
+
+if output.exists():
+    raise SystemExit("STOP: Output already exists. Nothing overwritten.")
+
+# 1. Read corrected protein coordinates
+lines = protein_file.read_text().splitlines()
+nprotein = int(lines[1])
+protein_atoms = lines[2:2+nprotein]
+box = lines[2+nprotein]
+
+assert len(protein_atoms) == nprotein
+
+# 2. Verify protein topology atom count and ordering
+fragments = ["A", "A2", "A3", "B", "B2", "B3", "B4"]
+expected_names = []
+
+for frag in fragments:
+    path = Path(f"topol_7frag_neutral_Protein_chain_{frag}.itp")
+    section = None
+
+    for line in path.read_text().splitlines():
+        s = line.split(";")[0].strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("["):
+            section = s.strip("[] ").lower()
+            continue
+        if section == "atoms":
+            p = s.split()
+            expected_names.append(p[4])
+
+actual_names = [line[10:15].strip() for line in protein_atoms]
+
+assert actual_names == expected_names, (
+    "STOP: Protein GRO and topology atom order differ."
+)
+
+# 3. Read MOL2 coordinates
+mol2_atoms = []
+inside = False
+
+for line in mol2_file.read_text().splitlines():
+    if line.startswith("@<TRIPOS>ATOM"):
+        inside = True
+        continue
+    if inside and line.startswith("@<TRIPOS>"):
+        break
+    if inside and line.strip():
+        p = line.split()
+        mol2_atoms.append(np.array(
+            [float(x) for x in p[2:5]]
+        ) / 10.0)
+
+# 4. Read DOL topology atoms
+itp_atoms = []
+section = None
+
+for line in itp_file.read_text().splitlines():
+    s = line.split(";")[0].strip()
+    if not s or s.startswith("#"):
+        continue
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+    if section == "atoms":
+        p = s.split()
+        itp_atoms.append({
+            "name": p[4],
+            "charge": float(p[6])
+        })
+
+assert len(mol2_atoms) == len(itp_atoms) == 44
+
+# 5. Append DOL after all protein fragments
+last_resid = int(protein_atoms[-1][:5])
+dol_resid = (last_resid + 1) % 100000
+
+ligand_lines = []
+
+for i, (coord, atom) in enumerate(zip(mol2_atoms, itp_atoms), 1):
+    name = atom["name"]
+    atom_number = (nprotein + i) % 100000
+
+    ligand_lines.append(
+        f"{dol_resid:5d}{'DOL':<5s}{name:>5s}"
+        f"{atom_number:5d}"
+        f"{coord[0]:8.3f}{coord[1]:8.3f}{coord[2]:8.3f}"
+    )
+
+# 6. Write new coordinate file
+output.write_text(
+    "Corrected 5FWJ seven-fragment DOL complex\n"
+    + f"{nprotein + len(ligand_lines):5d}\n"
+    + "\n".join(protein_atoms + ligand_lines)
+    + "\n" + box + "\n"
+)
+
+print("=== CORRECTED 5FWJ–DOL COMPLEX ===")
+print("Protein atoms:", nprotein)
+print("DOL atoms:", len(ligand_lines))
+print("Total atoms:", nprotein + len(ligand_lines))
+print("DOL topology net charge:", round(
+    sum(a["charge"] for a in itp_atoms), 5
+))
+print("Output:", output)
+print("Original files unchanged.")
+PY
+
+— Check protein–DOL clashes
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+import numpy as np
+import re
+
+path = Path("5fwj_DOL_7frag_unboxed.gro")
+lines = path.read_text().splitlines()
+
+n = int(lines[1])
+atoms = lines[2:2+n]
+
+assert n == 13864
+assert len(atoms) == n
+
+def xyz(line):
+    return np.array([
+        float(line[i:i+8])
+        for i in (20, 28, 36)
+    ])
+
+def is_heavy(line):
+    name = line[10:15].strip()
+    name = re.sub(r"^\d+", "", name)
+    return not name.upper().startswith("H")
+
+protein = atoms[:13820]
+ligand = atoms[13820:]
+
+# Confirm ligand identity
+assert all(x[5:10].strip() == "DOL" for x in ligand)
+
+protein_heavy = [x for x in protein if is_heavy(x)]
+ligand_heavy = [x for x in ligand if is_heavy(x)]
+
+p = np.array([xyz(x) for x in protein_heavy])
+l = np.array([xyz(x) for x in ligand_heavy])
+
+assert len(ligand_heavy) == 24
+
+dist = np.linalg.norm(
+    l[:, None, :] - p[None, :, :],
+    axis=2
+)
+
+pairs = np.argwhere(dist < 0.25)
+
+print("=== PROTEIN–DOL CLASH CHECK ===")
+print("Protein heavy atoms:", len(protein_heavy))
+print("DOL heavy atoms:", len(ligand_heavy))
+print(f"Minimum heavy-atom distance: {dist.min():.4f} nm")
+print(f"Pairs below 0.20 nm: {np.sum(dist < 0.20)}")
+print(f"Pairs below 0.25 nm: {len(pairs)}")
+print(f"Pairs below 0.30 nm: {np.sum(dist < 0.30)}")
+
+print("\n=== CLOSEST ATOM PAIRS ===")
+
+flat = np.argsort(dist, axis=None)[:10]
+
+for k in flat:
+    i, j = np.unravel_index(k, dist.shape)
+    la = ligand_heavy[i]
+    pa = protein_heavy[j]
+
+    print(
+        f"DOL {la[10:15].strip():<5} - "
+        f"{pa[5:10].strip():<4} "
+        f"{pa[:5].strip():>5} "
+        f"{pa[10:15].strip():<5} : "
+        f"{dist[i,j]:.4f} nm"
+    )
+PY
+
+— Verify dolasetron's protonation state
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+atoms = {}
+bonds = []
+section = None
+
+for line in Path("dol.itp").read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    p = s.split()
+
+    if section == "atoms" and len(p) >= 8:
+        atoms[int(p[0])] = {
+            "type": p[1],
+            "name": p[4],
+            "charge": float(p[6]),
+            "mass": float(p[7])
+        }
+
+    elif section == "bonds" and len(p) >= 2:
+        bonds.append((int(p[0]), int(p[1])))
+
+print("=== DOL CHARGE VALIDATION ===")
+print("Total atoms:", len(atoms))
+print("Net charge:", round(
+    sum(a["charge"] for a in atoms.values()), 6
+))
+
+print("\n=== NITROGEN ATOMS ===")
+
+for i, atom in atoms.items():
+    if not 13.5 < atom["mass"] < 15.0:
+        continue
+
+    neighbors = []
+
+    for a, b in bonds:
+        if a == i:
+            neighbors.append(b)
+        elif b == i:
+            neighbors.append(a)
+
+    print(f"\nAtom {i}: {atom['name']}")
+    print("Atom type:", atom["type"])
+    print("Partial charge:", round(atom["charge"], 4))
+
+    print("Bonded neighbors:")
+    for j in neighbors:
+        x = atoms[j]
+        print(
+            f"  {j:2d} {x['name']:<5} "
+            f"mass={x['mass']:.3f} "
+            f"charge={x['charge']:.4f}"
+        )
+
+    h_count = sum(atoms[j]["mass"] < 2 for j in neighbors)
+    print("Bonded hydrogens:", h_count)
+PY
+
+— Prepare the corrected system topology
+
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+DOL="<MD_ROOT>/5fwj_apo/Rep1"
+
+echo "=== MMK TOPOLOGY TEMPLATE ==="
+sed -n '18,85p' "$SRC/topol_apo_MMK_015M_patch.top"
+
+echo
+echo "=== CUSTOM PROTEIN PATCH ==="
+cat "$SRC/ff_NH2_proline_patch.itp"
+
+echo
+echo "=== ORIGINAL DOL RESTRAINT FILE ==="
+ls -lh "$DOL/posre_DOL.itp" 2>/dev/null || \
+  echo "DOL restraint file not found"
+
+— Validate DOL positional restraints
+
+python3 - <<'PY'
+from pathlib import Path
+
+old = Path("<MD_ROOT>/5fwj_apo/Rep1")
+new = Path("<MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected")
+
+atoms = {}
+section = None
+
+for line in (new / "dol.itp").read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    p = s.split()
+
+    if section == "atoms" and len(p) >= 8:
+        atoms[int(p[0])] = {
+            "name": p[4],
+            "mass": float(p[7])
+        }
+
+restraints = []
+section = None
+
+for line in (old / "posre_DOL.itp").read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    p = s.split()
+
+    if section == "position_restraints" and len(p) >= 5:
+        restraints.append(int(p[0]))
+
+print("=== DOL POSITIONAL RESTRAINT CHECK ===")
+print("DOL topology atoms:", len(atoms))
+print("Restrained atoms:", len(restraints))
+print("Unique restrained atoms:", len(set(restraints)))
+
+invalid = [i for i in restraints if i not in atoms]
+hydrogens = [
+    i for i in restraints
+    if i in atoms and atoms[i]["mass"] < 2
+]
+
+print("Invalid atom indices:", invalid)
+print("Hydrogens restrained:", hydrogens)
+
+print("\n=== RESTRAINED ATOMS ===")
+for i in restraints:
+    if i in atoms:
+        print(f"{i:3d}  {atoms[i]['name']:<6} "
+              f"mass={atoms[i]['mass']:.3f}")
+
+if not invalid and not hydrogens and len(restraints) == len(set(restraints)):
+    print("\nPASS: Restraint indices identify valid heavy atoms.")
+else:
+    print("\nREVIEW: Restraints need correction before use.")
+PY
+
+— Create corrected DOL restraints
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+itp = Path("dol.itp")
+old = Path("<MD_ROOT>/5fwj_apo/Rep1/posre_DOL.itp")
+out = Path("posre_DOL_heavy.itp")
+
+if out.exists():
+    raise SystemExit("STOP: Output already exists.")
+
+# Identify heavy atoms from ligand topology
+heavy = set()
+section = None
+
+for line in itp.read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    p = s.split()
+
+    if section == "atoms" and len(p) >= 8:
+        if float(p[7]) > 2.0:
+            heavy.add(int(p[0]))
+
+assert len(heavy) == 24
+
+# Retain original force constants for heavy atoms
+section = None
+restrained = []
+
+for line in old.read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    p = s.split()
+
+    if section == "position_restraints" and len(p) >= 5:
+        idx = int(p[0])
+        if idx in heavy:
+            restrained.append(p[:5])
+
+indices = [int(p[0]) for p in restrained]
+
+assert len(indices) == 24
+assert len(set(indices)) == 24
+assert set(indices) == heavy
+
+lines = [
+    "; DOL heavy-atom positional restraints",
+    "; Force constants preserved from original DOL file",
+    "[ position_restraints ]",
+    "; ai funct fcx fcy fcz"
+]
+
+for p in restrained:
+    lines.append(" ".join(p))
+
+out.write_text("\n".join(lines) + "\n")
+
+print("=== CORRECTED DOL RESTRAINTS ===")
+print("File:", out)
+print("Restrained heavy atoms:", len(indices))
+print("Atom indices:", sorted(indices))
+print("Force constants:", sorted({
+    tuple(p[2:5]) for p in restrained
+}))
+print("Original restraint file unchanged.")
+PY
+
+— Create the unsolvated DOL topology
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+src = Path(
+    "<MD_REVISION_ROOT>/5FWJ_apo_MMK/"
+    "apo_fragment_fix/topol_apo_MMK_015M_patch.top"
+)
+out = Path("topol_5fwj_DOL_7frag_unsolvated.top")
+
+if out.exists():
+    raise SystemExit("STOP: Output already exists.")
+
+text = src.read_text()
+
+replacements = {
+    '#include "mmk.prm"': '#include "dol.prm"',
+    '#include "mmk.itp"': '#include "dol.itp"',
+    '#include "posre_mmk.itp"': '#include "posre_DOL_heavy.itp"',
+}
+
+for old, new in replacements.items():
+    assert text.count(old) == 1, f"Unexpected occurrence: {old}"
+    text = text.replace(old, new)
+
+# Replace the ligand molecule entry
+text, count = re.subn(
+    r"(?m)^MMK\s+1\s*$",
+    "DOL                  1",
+    text
+)
+assert count == 1
+
+# Remove solvent/ion molecules from the unsolvated system
+text = re.sub(
+    r"(?m)^\s*(?:SOL|NA|CL)\s+\d+\s*$",
+    "",
+    text
+)
+
+text = text.replace("; MMK ligand", "; DOL ligand")
+text = text.replace(
+    "Protein in water",
+    "5FWJ seven-fragment DOL complex (unsolvated)"
+)
+
+# Validate all local include files
+includes = re.findall(r'^\s*#include\s+"([^"]+)"',
+                      text, re.MULTILINE)
+
+for name in includes:
+    assert Path(name).exists(), f"Missing include: {name}"
+
+assert not re.search(r'\bMMK\b|\bmmk\b', text)
+assert len(re.findall(
+    r'^Protein_chain_\w+\s+1\s*$',
+    text, re.MULTILINE
+)) == 7
+
+out.write_text(text)
+
+print("=== CORRECTED 5FWJ–DOL TOPOLOGY ===")
+print("Created:", out)
+
+print("\n=== INCLUDE FILES ===")
+for name in includes:
+    print(name)
+
+print("\n=== MOLECULE DEFINITIONS ===")
+print(text.split("[ molecules ]")[-1].strip())
+
+print("\nOriginal MMK topology unchanged.")
+PY
+
+— Validate topology against the combined GRO file
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+top = Path("topol_5fwj_DOL_7frag_unsolvated.top")
+gro = Path("5fwj_DOL_7frag_unboxed.gro")
+
+lines = gro.read_text().splitlines()
+n_gro = int(lines[1])
+gro_names = [x[10:15].strip() for x in lines[2:2+n_gro]]
+
+frags = ["A", "A2", "A3", "B", "B2", "B3", "B4"]
+
+def read_itp(path):
+    section = None
+    moltype = None
+    names = []
+    charge = 0.0
+
+    for line in path.read_text().splitlines():
+        s = line.split(";")[0].strip()
+        if not s or s.startswith("#"):
+            continue
+
+        if s.startswith("["):
+            section = s.strip("[] ").lower()
+            continue
+
+        p = s.split()
+
+        if section == "moleculetype" and moltype is None:
+            moltype = p[0]
+
+        elif section == "atoms" and len(p) >= 8:
+            names.append(p[4])
+            charge += float(p[6])
+
+    return moltype, names, charge
+
+expected = []
+total_charge = 0.0
+molecules = []
+
+print("=== SEVEN PROTEIN FRAGMENTS ===")
+
+for frag in frags:
+    path = Path(f"topol_7frag_neutral_Protein_chain_{frag}.itp")
+    moltype, names, charge = read_itp(path)
+
+    print(f"{moltype:<22} {len(names):>6} atoms")
+    expected.extend(names)
+    total_charge += charge
+    molecules.append(moltype)
+
+print("\n=== DOL ===")
+
+moltype, names, charge = read_itp(Path("dol.itp"))
+print(f"{moltype:<22} {len(names):>6} atoms")
+
+expected.extend(names)
+total_charge += charge
+molecules.append(moltype)
+
+print("\n=== VALIDATION ===")
+
+print("GRO atoms:", n_gro)
+print("Topology atoms:", len(expected))
+print("Atom ordering matches:", expected == gro_names)
+print("Approximate total solute charge:", round(total_charge, 4))
+
+# Check the topology molecule list
+section = None
+listed = []
+
+for line in top.read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s:
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    if section == "molecules" and not s.startswith("#"):
+        p = s.split()
+        listed.append((p[0], int(p[1])))
+
+expected_molecules = [(m, 1) for m in molecules]
+
+print("Molecule definitions match:", listed == expected_molecules)
+
+assert n_gro == len(expected) == 13864
+assert expected == gro_names
+assert listed == expected_molecules
+
+print("\nPASS: Topology atom counts, names, and molecule order agree.")
+PY
+
+
+— Create the simulation box
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+if [ -e 5fwj_DOL_7frag_box.gro ]; then
+    echo "STOP: Box file already exists. No overwrite."
+else
+    gmx editconf \
+      -f 5fwj_DOL_7frag_unboxed.gro \
+      -o 5fwj_DOL_7frag_box.gro \
+      -bt dodecahedron \
+      -d 1.0
+fi
+
+— Add TIP3P water
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+TOP="topol_5fwj_DOL_7frag_solv.top"
+GRO="5fwj_DOL_7frag_solv.gro"
+
+if [ -e "$TOP" ] || [ -e "$GRO" ]; then
+    echo "STOP: Solvation output already exists."
+else
+    cp topol_5fwj_DOL_7frag_unsolvated.top "$TOP"
+
+    gmx solvate \
+      -cp 5fwj_DOL_7frag_box.gro \
+      -cs spc216.gro \
+      -o "$GRO" \
+      -p "$TOP"
+fi
+
+— Prepare for 0.15 M NaCl— Find the existing ions.mdp
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+
+echo "=== AVAILABLE ION PREPARATION FILES ==="
+
+find "$SRC" -maxdepth 2 -type f \
+  \( -name 'ions.mdp' -o -name '*ions*.mdp' \) \
+  -print
+
+echo
+echo "=== DOL SOLVATED TOPOLOGY ==="
+
+grep -A 12 '^\[ molecules \]' \
+  <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/topol_5fwj_DOL_7frag_solv.top
+
+
+
+— Locate the MMK ion-preparation settings
+
+
+echo "=== MMK ION PREPARATION FILES ==="
+
+find <MD_REVISION_ROOT>/5FWJ_apo_MMK \
+  -maxdepth 5 \
+  -type f \
+  \( -iname '*ion*.mdp' -o -name 'ions.tpr' \) \
+  -print
+
+— Inspect the ion-preparation settings
+
+echo "=== CORRECTED MMK ION SETTINGS ==="
+cat <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/ions_only.mdp
+
+echo
+echo "=== ORIGINAL MMK ION SETTINGS ==="
+cat <MD_REVISION_ROOT>/5FWJ_apo_MMK/ions.mdp
+
+— Generate the DOL ion-placement TPR
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+# Copy corrected ion-preparation settings
+if [ ! -e ions_DOL_7frag.mdp ]; then
+    cp <MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix/ions_only.mdp \
+       ions_DOL_7frag.mdp
+fi
+
+# Prevent overwriting an existing TPR
+if [ -e ions_DOL_7frag.tpr ]; then
+    echo "STOP: ions_DOL_7frag.tpr already exists."
+else
+    gmx grompp \
+      -f ions_DOL_7frag.mdp \
+      -c 5fwj_DOL_7frag_solv.gro \
+      -p topol_5fwj_DOL_7frag_solv.top \
+      -o ions_DOL_7frag.tpr \
+      -po ions_DOL_7frag_mdout.mdp
+fi
+
+— Add 0.15 M NaCl and neutralize
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+TOP="topol_5fwj_DOL_7frag_ions_015M.top"
+GRO="5fwj_DOL_7frag_ions_015M.gro"
+
+if [ -e "$TOP" ] || [ -e "$GRO" ]; then
+    echo "STOP: Ionized output already exists."
+else
+    cp topol_5fwj_DOL_7frag_solv.top "$TOP"
+
+    printf 'SOL\n' | gmx genion \
+      -s ions_DOL_7frag.tpr \
+      -o "$GRO" \
+      -p "$TOP" \
+      -pname NA \
+      -nname CL \
+      -conc 0.15 \
+      -neutral
+fi
+
+— Verify ion counts and system charge
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+top = Path("topol_5fwj_DOL_7frag_ions_015M.top")
+gro = Path("5fwj_DOL_7frag_ions_015M.gro")
+
+assert top.exists(), "Ionized topology not found"
+assert gro.exists(), "Ionized GRO not found"
+
+section = None
+counts = {}
+
+for line in top.read_text().splitlines():
+    s = line.split(";")[0].strip()
+
+    if not s or s.startswith("#"):
+        continue
+
+    if s.startswith("["):
+        section = s.strip("[] ").lower()
+        continue
+
+    if section == "molecules":
+        p = s.split()
+        counts[p[0]] = counts.get(p[0], 0) + int(p[1])
+
+n_gro = int(gro.read_text().splitlines()[1])
+
+water = counts.get("SOL", 0)
+na = counts.get("NA", 0)
+cl = counts.get("CL", 0)
+
+solute_atoms = 13864
+expected_atoms = solute_atoms + 3 * water + na + cl
+net_charge = -29 + na - cl
+
+print("=== IONIZED SYSTEM VALIDATION ===")
+print("Water molecules:", water)
+print("Sodium ions:", na)
+print("Chloride ions:", cl)
+print("Total GRO atoms:", n_gro)
+print("Expected atoms:", expected_atoms)
+print("Final system charge:", net_charge)
+
+assert n_gro == expected_atoms, "Atom count mismatch"
+assert net_charge == 0, "System is not neutral"
+assert na > 0 and cl > 0, "Salt ions missing"
+
+print("\nPASS: Atom counts and total charge are consistent.")
+PY
+
+— Check the seven protein-fragment termini
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+frags = ["A", "A2", "A3", "B", "B2", "B3", "B4"]
+
+print("=== PROTEIN FRAGMENT TERMINAL CHEMISTRY ===")
+
+total_charge = 0.0
+
+for frag in frags:
+    path = Path(f"topol_7frag_neutral_Protein_chain_{frag}.itp")
+    atoms = []
+    section = None
+
+    for line in path.read_text().splitlines():
+        s = line.split(";")[0].strip()
+
+        if not s or s.startswith("#"):
+            continue
+
+        if s.startswith("["):
+            section = s.strip("[] ").lower()
+            continue
+
+        p = s.split()
+
+        if section == "atoms" and len(p) >= 8:
+            atoms.append({
+                "resnr": int(p[2]),
+                "resname": p[3],
+                "name": p[4],
+                "type": p[1],
+                "charge": float(p[6])
+            })
+
+    first = atoms[0]["resnr"]
+    last = atoms[-1]["resnr"]
+
+    charge = sum(a["charge"] for a in atoms)
+    total_charge += charge
+
+    print(f"\n=== Protein_chain_{frag} ===")
+    print(f"Total atoms: {len(atoms)}")
+    print(f"Fragment charge: {charge:.4f}")
+
+    for label, resnr in [("N-terminal", first),
+                         ("C-terminal", last)]:
+        group = [a for a in atoms if a["resnr"] == resnr]
+
+        print(
+            f"{label}: residue {resnr} "
+            f"({group[0]['resname']})"
+        )
+        print("  Atom names:",
+              " ".join(a["name"] for a in group))
+        print("  Atom types:",
+              " ".join(a["type"] for a in group))
+        print(
+            "  Residue charge:",
+            round(sum(a["charge"] for a in group), 4)
+        )
+
+print("\n=== SUMMARY ===")
+print("Total protein charge:", round(total_charge, 4))
+PY
+
+— Measure the distance from artificial termini to DOL
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+from math import dist
+
+def read_atoms(path):
+    atoms = []
+    section = None
+
+    for line in Path(path).read_text().splitlines():
+        s = line.split(";")[0].strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("["):
+            section = s.strip("[] ").lower()
+            continue
+
+        p = s.split()
+        if section == "atoms" and len(p) >= 8:
+            atoms.append((
+                int(p[2]), p[3], p[4], float(p[7])
+            ))
+    return atoms
+
+gro = Path("5fwj_DOL_7frag_ions_015M.gro").read_text().splitlines()
+n = int(gro[1])
+rows = gro[2:2+n]
+
+xyz = [
+    tuple(float(line[i:i+8]) for i in (20, 28, 36))
+    for line in rows
+]
+
+frags = ["A", "A2", "A3", "B", "B2", "B3", "B4"]
+
+fragment_data = []
+offset = 0
+
+for f in frags:
+    atoms = read_atoms(
+        f"topol_7frag_neutral_Protein_chain_{f}.itp"
+    )
+    positions = xyz[offset:offset+len(atoms)]
+
+    assert all(
+        atom[2] == rows[offset+i][10:15].strip()
+        for i, atom in enumerate(atoms)
+    ), f"Atom order mismatch in {f}"
+
+    fragment_data.append((f, atoms, positions))
+    offset += len(atoms)
+
+dol = read_atoms("dol.itp")
+dol_positions = xyz[offset:offset+len(dol)]
+
+assert len(dol) == 44
+assert offset + len(dol) == 13864
+
+dol_heavy = [
+    (a[2], p)
+    for a, p in zip(dol, dol_positions)
+    if a[3] > 2
+]
+
+print("=== TERMINAL DISTANCES TO DOL ===")
+
+for f, atoms, positions in fragment_data:
+    residues = list(dict.fromkeys(a[0] for a in atoms))
+
+    for label, resid in [
+        ("N", residues[0]),
+        ("C", residues[-1])
+    ]:
+        terminal = [
+            (a[2], p)
+            for a, p in zip(atoms, positions)
+            if a[0] == resid and a[3] > 2
+        ]
+
+        d, atomname, dolname = min(
+            (dist(p, dp), name, dn)
+            for name, p in terminal
+            for dn, dp in dol_heavy
+        )
+
+        print(
+            f"{f:>2} {label}-term residue {resid:>3}: "
+            f"{d:.3f} nm "
+            f"({atomname} - DOL {dolname})"
+        )
+
+    if f == "B3":
+        first, second = residues[:2]
+
+        c = next(
+            p for a, p in zip(atoms, positions)
+            if a[0] == first and a[2] == "C"
+        )
+        n_atom = next(
+            p for a, p in zip(atoms, positions)
+            if a[0] == second and a[2] == "N"
+        )
+
+        print(
+            f"\nTHR{first}-PRO{second} C-N bond: "
+            f"{dist(c, n_atom):.4f} nm\n"
+        )
+
+print("PASS: Geometry inspected without modifying files.")
+PY
+
+
+— Check the custom dihedral patch
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+echo "=== EXISTING CHARMM36 RELATED DIHEDRAL PARAMETERS ==="
+
+grep -nE 'CT1[[:space:]]+C[[:space:]]+(N|NH1|NH2)[[:space:]]' \
+  charmm36-jul2022.ff/ffbonded.itp | head -40 || true
+
+echo
+echo "=== CURRENT CUSTOM PATCH ==="
+
+cat ff_NH2_proline_patch.itp
+
+— Prepare energy minimization
+
+echo "=== MMK ENERGY MINIMIZATION FILES ==="
+
+find <MD_REVISION_ROOT>/5FWJ_apo_MMK \
+  -maxdepth 5 -type f \
+  \( -iname 'em*.mdp' -o -iname '*minim*.mdp' \) \
+  -print
+
+— Create the corrected DOL minimization input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+if [ -e em_DOL_7frag.mdp ] || [ -e em_DOL_7frag.tpr ]; then
+    echo "STOP: DOL EM input already exists."
+else
+    cat > em_DOL_7frag.mdp <<'EOF'
+; Corrected 5FWJ apo-DOL energy minimization
+; CHARMM36 / TIP3P
+
+integrator       = steep
+nsteps           = 50000
+emtol            = 1000.0
+emstep           = 0.01
+
+; Unrestrained minimization
+constraints      = none
+
+; CHARMM36 nonbonded settings
+cutoff-scheme    = Verlet
+nstlist          = 20
+rlist            = 1.2
+
+coulombtype      = PME
+rcoulomb         = 1.2
+
+vdwtype          = Cut-off
+vdw-modifier     = Force-switch
+rvdw-switch      = 1.0
+rvdw             = 1.2
+
+DispCorr         = no
+pbc              = xyz
+EOF
+
+    gmx grompp \
+      -f em_DOL_7frag.mdp \
+      -c 5fwj_DOL_7frag_ions_015M.gro \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -o em_DOL_7frag.tpr \
+      -po em_DOL_7frag_mdout.mdp
+fi
+
+— Confirm the EM input was generated
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+echo "=== ENERGY MINIMIZATION INPUT CHECK ==="
+
+if [ -s em_DOL_7frag.tpr ]; then
+    echo "PASS: EM TPR file exists."
+    ls -lh em_DOL_7frag.tpr
+else
+    echo "NOT READY: EM TPR file missing or empty."
+fi
+
+
+— Run energy minimization
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+if [ -e em_DOL_7frag.log ] || [ -e em_DOL_7frag.gro ]; then
+    echo "STOP: Existing minimization outputs detected."
+else
+    gmx mdrun \
+      -s em_DOL_7frag.tpr \
+      -deffnm em_DOL_7frag \
+      -v
+fi
+
+
+— Copy the seven protein restraint files
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK/apo_fragment_fix"
+
+echo "=== COPYING PROTEIN RESTRAINT FILES ==="
+
+for FRAG in A A2 A3 B B2 B3 B4; do
+
+    FILE="posre_7frag_neutral_Protein_chain_${FRAG}.itp"
+
+    if [ ! -s "$SRC/$FILE" ]; then
+        echo "ERROR: Source file missing: $FILE"
+        exit 1
+    fi
+
+    if [ -e "$FILE" ]; then
+        cmp -s "$SRC/$FILE" "$FILE" || {
+            echo "ERROR: Existing file differs: $FILE"
+            exit 1
+        }
+        echo "Already present and identical: $FILE"
+    else
+        cp "$SRC/$FILE" "$FILE"
+        echo "Copied: $FILE"
+    fi
+
+done
+
+echo
+echo "=== FINAL RESTRAINT FILES ==="
+
+ls -lh posre_7frag_neutral_Protein_chain_*.itp \
+       posre_DOL_heavy.itp
+
+
+Check the actual MMK production protocol
+
+
+echo "=== MMK PRODUCTION NONBONDED SETTINGS ==="
+
+find <MD_REVISION_ROOT>/5FWJ_apo_MMK \
+  -maxdepth 5 -type f \
+  \( -name 'md_rep1.mdp' -o \
+     -name 'md_rep2.mdp' -o \
+     -name 'md_rep3.mdp' \) \
+  -print \
+  -exec grep -iE \
+  '^[[:space:]]*(vdw-modifier|rvdw-switch|rvdw|rcoulomb|coulombtype|DispCorr)[[:space:]]*=' {} \;
+
+
+
+Create the DOL NVT inputs
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("<MD_REVISION_ROOT>/5FWJ_apo_MMK/nvt_rep1.mdp")
+mdp_out = Path("nvt_DOL_rep1.mdp")
+ndx_out = Path("nvt_DOL_rep1.ndx")
+
+if mdp_out.exists() or ndx_out.exists():
+    raise SystemExit("STOP: NVT input already exists.")
+
+frags = ["A", "A2", "A3", "B", "B2", "B3", "B4"]
+
+def read_indices(path, target):
+    section = None
+    indices = []
+    for line in path.read_text().splitlines():
+        s = line.split(";")[0].strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("["):
+            section = s.strip("[] ").lower()
+            continue
+        p = s.split()
+        if section == target:
+            indices.append(int(p[0]))
+    return indices
+
+protein_count = 0
+
+for frag in frags:
+    stem = f"7frag_neutral_Protein_chain_{frag}"
+    atoms = read_indices(
+        Path(f"topol_{stem}.itp"), "atoms"
+    )
+    restraints = read_indices(
+        Path(f"posre_{stem}.itp"), "position_restraints"
+    )
+
+    assert atoms == list(range(1, len(atoms) + 1))
+    assert restraints
+    assert len(restraints) == len(set(restraints))
+    assert all(1 <= i <= len(atoms) for i in restraints)
+
+    protein_count += len(atoms)
+    print(f"PASS: Protein_chain_{frag} restraints")
+
+assert protein_count == 13820
+
+gro = Path("em_DOL_7frag.gro").read_text().splitlines()
+total = int(gro[1])
+assert total == 137909
+
+solute_end = protein_count + 44
+
+# Match existing MMK NVT settings
+mdp = src.read_text()
+assert mdp.count("Protein_MMK") == 1
+assert "-DPOSRES -DPOSRES_LIG" in mdp
+assert "vdw-modifier            = Potential-switch" in mdp
+
+mdp = mdp.replace("Protein_MMK", "Protein_DOL")
+mdp = mdp.replace("posre_mmk.itp", "posre_DOL_heavy.itp")
+
+# Create temperature-coupling index groups
+def group_lines(name, first, last):
+    lines = [f"[ {name} ]"]
+    for start in range(first, last + 1, 15):
+        stop = min(start + 14, last)
+        lines.append(" ".join(map(str, range(start, stop + 1))))
+    return lines
+
+lines = (
+    group_lines("Protein_DOL", 1, solute_end)
+    + [""]
+    + group_lines("Water_and_ions", solute_end + 1, total)
+)
+
+mdp_out.write_text(mdp)
+ndx_out.write_text("\n".join(lines) + "\n")
+
+print("\n=== NVT INPUTS CREATED ===")
+print("MDP:", mdp_out)
+print("Index:", ndx_out)
+print("Protein_DOL atoms:", solute_end)
+print("Water_and_ions atoms:", total - solute_end)
+print("NVT duration: 200 ps")
+print("Random seed: 11111")
+print("Protein + ligand restraints: enabled in MDP")
+print("\nNo simulation started.")
+PY
+
+
+Generate the matched DOL minimization input
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+set -euo pipefail
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK/em.mdp"
+MDP="em_DOL_7frag_matched.mdp"
+TPR="em_DOL_7frag_matched.tpr"
+
+if [ -e "$MDP" ] || [ -e "$TPR" ]; then
+    echo "STOP: Matched EM input already exists."
+    exit 1
+fi
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("<MD_REVISION_ROOT>/5FWJ_apo_MMK/em.mdp")
+out = Path("em_DOL_7frag_matched.mdp")
+
+text = src.read_text()
+
+settings = {}
+
+for line in text.splitlines():
+    line = line.split(";")[0].strip()
+    if "=" in line:
+        key, value = line.split("=", 1)
+        settings[key.strip().lower()] = value.strip()
+
+expected = {
+    "constraints": "h-bonds",
+    "coulombtype": "PME",
+    "rcoulomb": "2.0",
+    "vdw-modifier": "Potential-switch",
+    "rvdw-switch": "1.0",
+    "rvdw": "2.0",
+}
+
+for key, value in expected.items():
+    assert settings.get(key, "").lower() == value.lower(), (
+        f"Unexpected {key}: {settings.get(key)}"
+    )
+
+assert not settings.get("define"), \
+    "STOP: Active position restraints require separate review."
+
+out.write_text(text)
+
+print("=== MATCHED DOL EM SETTINGS ===")
+for key, value in expected.items():
+    print(f"{key}: {value}")
+
+print("Position restraints: disabled")
+print("Created:", out)
+PY
+
+gmx grompp \
+  -f "$MDP" \
+  -c 5fwj_DOL_7frag_ions_015M.gro \
+  -p topol_5fwj_DOL_7frag_ions_015M.top \
+  -o "$TPR" \
+  -po em_DOL_7frag_matched_mdout.mdp
+
+minimization using:
+gmx mdrun \
+  -s em_DOL_7frag_matched.tpr \
+  -deffnm em_DOL_7frag_matched \
+  -v
+
+
+— Verify DOL geometry after matched minimization
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+from math import dist, sqrt
+
+def read_gro(path):
+    lines = Path(path).read_text().splitlines()
+    n = int(lines[1])
+    names = [s[10:15].strip() for s in lines[2:2+n]]
+    xyz = [
+        tuple(float(s[i:i+8]) for i in (20,28,36))
+        for s in lines[2:2+n]
+    ]
+    return names, xyz
+
+names0, before = read_gro("5fwj_DOL_7frag_ions_015M.gro")
+names1, after = read_gro("em_DOL_7frag_matched.gro")
+
+assert names0 == names1
+assert len(after) == 137909
+
+start = 13820
+heavy = list(range(10)) + list(range(11,25))
+
+displacements = [
+    dist(before[start+i], after[start+i])
+    for i in heavy
+]
+
+rms = sqrt(
+    sum(d*d for d in displacements) / len(displacements)
+)
+
+# Check closest protein-DOL heavy-atom contact
+protein_heavy = [
+    p for n, p in zip(names1[:start], after[:start])
+    if not n.startswith(("H", "MCH"))
+]
+
+dol_heavy = [after[start+i] for i in heavy]
+
+minimum = min(
+    dist(p, d)
+    for p in protein_heavy
+    for d in dol_heavy
+)
+
+print("=== MATCHED EM GEOMETRY CHECK ===")
+print(f"DOL RMS displacement: {rms:.4f} nm")
+print(f"Maximum DOL displacement: {max(displacements):.4f} nm")
+print(f"Closest protein-DOL contact: {minimum:.4f} nm")
+print("Matched EM structure: available")
+PY
+
+- generate the DOL NVT input
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+echo "=== ACTIVE GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== GENERATING NVT WITH GROMACS 2025.3 ==="
+
+if [ -e nvt_DOL_rep1_2025.tpr ]; then
+    echo "STOP: 2025 NVT TPR already exists."
+else
+    gmx grompp \
+      -f nvt_DOL_rep1.mdp \
+      -c em_DOL_7frag_matched.gro \
+      -r em_DOL_7frag_matched.gro \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -n nvt_DOL_rep1_fixed.ndx \
+      -o nvt_DOL_rep1_2025.tpr \
+      -po nvt_DOL_rep1_2025_mdout.mdp
+fi
+
+echo
+echo "=== MATCHED EM VERSION (FOR OUR RECORDS) ==="
+grep -m1 'GROMACS - gmx mdrun' em_DOL_7frag_matched.log
+
+— Run NVT equilibration
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+if [ ! -s nvt_DOL_rep1_2025.tpr ]; then
+    echo "STOP: NVT TPR is missing."
+elif [ -e nvt_DOL_rep1_2025.log ] || [ -e nvt_DOL_rep1_2025.cpt ]; then
+    echo "STOP: Existing NVT run detected."
+else
+    gmx mdrun \
+      -s nvt_DOL_rep1_2025.tpr \
+      -deffnm nvt_DOL_rep1_2025 \
+      -v
+fi
+
+— Check NVT temperature
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+printf 'Temperature\n0\n' | gmx energy \
+  -f nvt_DOL_rep1_2025.edr \
+  -o temperature_DOL_rep1.xvg
+
+— Check for simulation warnings
+
+echo "=== NVT STABILITY CHECK ==="
+
+grep -inE 'LINCS WARNING|WARNING|Fatal error|NaN' \
+  nvt_DOL_rep1_2025.log || true
+
+echo
+echo "=== NVT OUTPUT FILES ==="
+
+ls -lh nvt_DOL_rep1_2025.{gro,cpt,edr,log}
+
+Prepare NPT equilibration
+
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK"
+
+echo "=== AVAILABLE MMK NPT FILES ==="
+
+find "$SRC" -maxdepth 5 -type f \
+  -iname '*npt*.mdp' -print
+
+echo
+echo "=== MMK REP1 NPT SETTINGS ==="
+
+cat "$SRC/npt_rep1.mdp"
+
+
+3.1. Create the DOL NPT input
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("<MD_REVISION_ROOT>/5FWJ_apo_MMK/npt_rep1.mdp")
+out = Path("npt_DOL_rep1.mdp")
+
+if out.exists():
+    raise SystemExit("STOP: NPT MDP already exists.")
+
+text = src.read_text()
+
+assert text.count("Protein_MMK") == 1
+
+text = text.replace("Protein_MMK", "Protein_DOL")
+text = text.replace("posre_DOL.itp", "posre_DOL_heavy.itp")
+
+out.write_text(text)
+
+print("=== DOL NPT INPUT CREATED ===")
+print("File:", out)
+print("Duration: 200 ps")
+print("Temperature: 300 K")
+print("Pressure: 1 bar")
+print("Barostat: C-rescale")
+print("Velocity generation: disabled")
+print("Position restraints: enabled")
+print("Potential-switch: retained")
+print("Original MMK file unchanged.")
+PY
+
+3-2. Generate the NPT TPR
+
+
+echo "=== ACTIVE GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== DOL NPT PREPROCESSING ==="
+
+if [ -e npt_DOL_rep1_2025.tpr ]; then
+    echo "STOP: NPT TPR already exists."
+else
+    gmx grompp \
+      -f npt_DOL_rep1.mdp \
+      -c nvt_DOL_rep1_2025.gro \
+      -t nvt_DOL_rep1_2025.cpt \
+      -r em_DOL_7frag_matched.gro \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -n nvt_DOL_rep1_fixed.ndx \
+      -o npt_DOL_rep1_2025.tpr \
+      -po npt_DOL_rep1_2025_mdout.mdp
+fi
+
+
+3-3) Run DOL replica 1 NPT
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected
+
+gmx mdrun \
+  -deffnm npt_DOL_rep1_2025 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+4. Prepare production MD — Replica 1
+
+SRC="<MD_REVISION_ROOT>/5FWJ_apo_MMK"
+
+echo "=== MMK REP1 PRODUCTION SETTINGS ==="
+
+cat "$SRC/md_rep1.mdp"
+
+echo
+echo "=== CORRECTED MMK REP2 PRODUCTION SETTINGS ==="
+
+cat "$SRC/apo_fragment_fix/rep2/md_rep2.mdp"
+
+
+4-1) Prepare production MDP and final checks
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path(
+    "<MD_REVISION_ROOT>/5FWJ_apo_MMK/"
+    "apo_fragment_fix/rep2/md_rep2.mdp"
+)
+
+out = Path("md_DOL_rep1.mdp")
+
+if out.exists():
+    raise SystemExit("STOP: Production MDP already exists.")
+
+text = src.read_text()
+text = text.replace("Protein_MMK", "Protein_DOL")
+
+settings = {}
+
+for line in text.splitlines():
+    line = line.split(";")[0].strip()
+    if "=" in line:
+        key, value = line.split("=", 1)
+        settings[key.strip().lower().replace("_", "-")] = value.strip()
+
+assert float(settings["dt"]) == 0.002
+assert int(settings["nsteps"]) == 30000000
+assert settings["continuation"].lower() == "yes"
+assert settings["gen-vel"].lower() == "no"
+assert not settings.get("define"), "Review active preprocessor definitions"
+
+out.write_text(text)
+
+print("Created:", out)
+print("Production duration: 60 ns")
+print("Velocity generation: disabled")
+print("Position restraint definitions: disabled")
+PY
+
+Check the production settings:
+
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== PRODUCTION SETTINGS ==="
+
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen[-_]vel|define|tc-grps|pcoupl|tau-p|ref-p|constraints|rcoulomb|rvdw|vdw-modifier)[[:space:]]*=' \
+md_DOL_rep1.mdp
+
+echo
+echo "=== NPT THERMODYNAMICS ==="
+
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_DOL_rep1_2025.edr \
+  -o npt_DOL_rep1_thermo.xvg
+
+4-2) Generate production .tpr
+
+gmx grompp \
+  -f md_DOL_rep1.mdp \
+  -c npt_DOL_rep1_2025.gro \
+  -t npt_DOL_rep1_2025.cpt \
+  -p topol_5fwj_DOL_7frag_ions_015M.top \
+  -n nvt_DOL_rep1_fixed.ndx \
+  -o md_DOL_rep1_7frag_015M.tpr \
+  -po md_DOL_rep1_mdout.mdp \
+  -pp md_DOL_rep1_processed.top
+
+- Verify that positional restraints are disabled
+
+echo "=== PRODUCTION RESTRAINT CHECK ==="
+
+if grep -nEi \
+  '^[[:space:]]*\[[[:space:]]*position_restraints[[:space:]]*\]' \
+  md_DOL_rep1_processed.top; then
+    echo "STOP: Position restraint sections detected. Review before MD."
+else
+    echo "PASS: No position restraint sections detected."
+fi
+
+4-3) Start 60 ns production
+
+gmx mdrun \
+  -deffnm md_DOL_rep1_7frag_015M \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on \
+  -cpt 15
+
+
+
+4-4) After production finishes
+
+echo "=== PRODUCTION OUTPUTS ==="
+
+ls -lh md_DOL_rep1_7frag_015M.{gro,cpt,edr,xtc,log}
+
+echo
+echo "=== PRODUCTION COMPLETION ==="
+
+grep -E 'Finished mdrun|Performance:' \
+  md_DOL_rep1_7frag_015M.log | tail -n 5
+
+echo
+echo "=== PRODUCTION WARNINGS ==="
+
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  md_DOL_rep1_7frag_015M.log || true
+
+echo
+echo "=== TRAJECTORY VALIDATION ==="
+
+gmx check -f md_DOL_rep1_7frag_015M.xtc

@@ -1,0 +1,333 @@
+5FWJ apo–DOL replica 3
+
+Step 0 — Create replica 3 directory
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected
+
+mkdir -p rep3
+cd rep3
+
+# Common matched EM starting structure
+cp -n ../em_DOL_7frag_matched.gro .
+
+# Corrected topology
+cp -n ../topol_5fwj_DOL_7frag_ions_015M.top .
+
+# Seven protein fragments
+cp -n ../topol_7frag_neutral_Protein_chain_*.itp .
+
+# Protein and DOL restraints
+cp -n ../posre_7frag_neutral_Protein_chain_*.itp .
+cp -n ../posre_DOL_heavy.itp .
+
+# DOL parameters
+cp -n ../dol.itp ../dol.prm .
+
+# Custom protein patch
+cp -n ../ff_NH2_proline_patch.itp .
+
+# CHARMM36 force field
+if [ ! -e charmm36-jul2022.ff ]; then
+    ln -s ../charmm36-jul2022.ff charmm36-jul2022.ff
+fi
+
+# Equilibration and production templates
+cp -n ../nvt_DOL_rep1.mdp .
+cp -n ../npt_DOL_rep1.mdp .
+cp -n ../md_DOL_rep1.mdp .
+cp -n ../nvt_DOL_rep1_fixed.ndx .
+
+echo "=== REPLICA 3 DIRECTORY ==="
+pwd
+
+echo
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== COPIED FILES ==="
+ls -lh
+
+
+Step 1 — NVT replica 3
+
+1-1) Create NVT .mdp with seed 33333
+
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep3
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+src = Path("nvt_DOL_rep1.mdp")
+out = Path("nvt_DOL_rep3.mdp")
+
+if out.exists():
+    raise FileExistsError("Replica 3 NVT MDP already exists.")
+
+text = src.read_text()
+
+text, count = re.subn(
+    r"(?m)^(\s*gen_seed\s*=\s*)11111\b",
+    r"\g<1>33333",
+    text
+)
+
+assert count == 1
+assert re.search(r"(?m)^\s*gen_vel\s*=\s*yes\b", text)
+assert re.search(r"(?m)^\s*continuation\s*=\s*no\b", text)
+assert "Protein_DOL" in text
+assert "-DPOSRES -DPOSRES_LIG" in text
+
+text = text.replace("replica-1", "replica-3")
+
+out.write_text(text)
+
+print("=== REPLICA 3 NVT PREPARATION ===")
+print("Created:", out)
+print("Velocity seed: 33333")
+print("Starting structure: matched EM")
+print("Temperature: 300 K")
+print("Duration: 200 ps")
+print("Position restraints: enabled")
+PY
+
+1-2) Generate NVT .tpr
+
+gmx grompp \
+  -f nvt_DOL_rep3.mdp \
+  -c em_DOL_7frag_matched.gro \
+  -r em_DOL_7frag_matched.gro \
+  -p topol_5fwj_DOL_7frag_ions_015M.top \
+  -n nvt_DOL_rep1_fixed.ndx \
+  -o nvt_DOL_rep3_2025.tpr \
+  -po nvt_DOL_rep3_mdout.mdp
+
+
+1-3) Run NVT on GPU
+
+gmx mdrun \
+  -deffnm nvt_DOL_rep3_2025 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+1-4) Validate NVT
+
+echo "=== NVT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  nvt_DOL_rep3_2025.log | tail -n 5
+
+echo
+echo "=== NVT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  nvt_DOL_rep3_2025.log || true
+
+echo
+echo "=== NVT OUTPUTS ==="
+ls -lh nvt_DOL_rep3_2025.{gro,cpt,edr}
+
+echo
+echo "=== NVT TEMPERATURE ==="
+printf 'Temperature\n0\n' | \
+gmx energy \
+  -f nvt_DOL_rep3_2025.edr \
+  -o temperature_DOL_rep3.xvg
+
+Step 2 — NPT replica 3
+
+2-1) Create NPT .mdp
+
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("npt_DOL_rep1.mdp")
+out = Path("npt_DOL_rep3.mdp")
+
+if out.exists():
+    raise FileExistsError("Replica 3 NPT MDP already exists.")
+
+text = src.read_text().replace("replica-1", "replica-3")
+
+settings = {}
+
+for line in text.splitlines():
+    s = line.split(";")[0].strip()
+    if "=" in s:
+        key, value = s.split("=", 1)
+        settings[key.strip().lower().replace("_", "-")] = value.strip()
+
+assert settings["continuation"].lower() == "yes"
+assert settings["gen-vel"].lower() == "no"
+assert settings["define"] == "-DPOSRES -DPOSRES_LIG"
+assert "Protein_DOL" in settings["tc-grps"]
+assert settings["pcoupl"].lower() == "c-rescale"
+assert settings["vdw-modifier"].lower() == "potential-switch"
+assert int(settings["nsteps"]) == 100000
+
+out.write_text(text)
+
+print("=== REPLICA 3 NPT PREPARATION ===")
+print("Created:", out)
+print("Duration: 200 ps")
+print("Temperature: 300 K")
+print("Pressure: 1 bar")
+print("Barostat: C-rescale")
+print("Continue from replica 3 NVT")
+print("Position restraints: enabled")
+PY
+
+2-2) Generate NPT .tpr
+gmx grompp \
+  -f npt_DOL_rep3.mdp \
+  -c nvt_DOL_rep3_2025.gro \
+  -t nvt_DOL_rep3_2025.cpt \
+  -r em_DOL_7frag_matched.gro \
+  -p topol_5fwj_DOL_7frag_ions_015M.top \
+  -n nvt_DOL_rep1_fixed.ndx \
+  -o npt_DOL_rep3_2025.tpr \
+  -po npt_DOL_rep3_mdout.mdp
+
+2-3) Run NPT on GPU
+
+gmx mdrun \
+  -deffnm npt_DOL_rep3_2025 \
+  -v \
+  -ntmpi 1 \
+  -ntomp 20 \
+  -nb gpu \
+  -pme gpu \
+  -pin on
+
+
+2-4) Validate NPT
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  npt_DOL_rep3_2025.log | tail -n 5
+
+echo
+echo "=== NPT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_DOL_rep3_2025.log || true
+
+echo
+echo "=== NPT OUTPUTS ==="
+ls -lh npt_DOL_rep3_2025.{gro,cpt,edr}
+
+echo
+echo "=== NPT THERMODYNAMICS ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_DOL_rep3_2025.edr \
+  -o npt_DOL_rep3_thermo.xvg
+
+Step 3 — Prepare 60 ns production
+
+3-1) Create production .mdp
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("md_DOL_rep1.mdp")
+out = Path("md_DOL_rep3.mdp")
+
+if out.exists():
+    raise FileExistsError("Replica 3 production MDP already exists.")
+
+text = src.read_text().replace("replica-1", "replica-3")
+
+settings = {}
+
+for line in text.splitlines():
+    s = line.split(";")[0].strip()
+    if "=" in s:
+        key, value = s.split("=", 1)
+        settings[key.strip().lower().replace("_", "-")] = value.strip()
+
+assert settings["integrator"].lower() == "md"
+assert float(settings["dt"]) == 0.002
+assert int(settings["nsteps"]) == 30000000
+assert settings["continuation"].lower() == "yes"
+assert settings["gen-vel"].lower() == "no"
+assert not settings.get("define")
+assert "Protein_DOL" in settings["tc-grps"]
+assert settings["vdw-modifier"].lower() == "potential-switch"
+
+out.write_text(text)
+
+print("=== REPLICA 3 PRODUCTION PREPARATION ===")
+print("Created:", out)
+print("Duration: 60 ns")
+print("Starting from replica 3 NPT")
+print("Velocity generation: disabled")
+print("Position restraints: disabled")
+PY
+
+3-2) Generate production .tpr
+
+gmx grompp \
+  -f md_DOL_rep3.mdp \
+  -c npt_DOL_rep3_2025.gro \
+  -t npt_DOL_rep3_2025.cpt \
+  -p topol_5fwj_DOL_7frag_ions_015M.top \
+  -n nvt_DOL_rep1_fixed.ndx \
+  -o md_DOL_rep3_7frag_015M.tpr \
+  -po md_DOL_rep3_mdout.mdp \
+  -pp md_DOL_rep3_processed.top
+
+3-3) Check production restraints
+echo "=== PRODUCTION RESTRAINT CHECK ==="
+
+if [ ! -s md_DOL_rep3_processed.top ]; then
+    echo "STOP: Processed topology missing."
+elif grep -nEi \
+  '^[[:space:]]*\[[[:space:]]*position_restraints[[:space:]]*\]' \
+  md_DOL_rep3_processed.top; then
+    echo "STOP: Position restraints detected."
+else
+    echo "PASS: No position restraint sections detected."
+fi
+
+Step 4 — Start replica 3 production (60 ns)
+4-1) Run production on GPU
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep3
+
+if [ ! -s md_DOL_rep3_7frag_015M.tpr ]; then
+    echo "STOP: Production TPR missing."
+elif [ -e md_DOL_rep3_7frag_015M.log ] || \
+     [ -e md_DOL_rep3_7frag_015M.cpt ]; then
+    echo "STOP: Existing production run detected."
+else
+    gmx mdrun \
+      -deffnm md_DOL_rep3_7frag_015M \
+      -v \
+      -ntmpi 1 \
+      -ntomp 20 \
+      -nb gpu \
+      -pme gpu \
+      -pin on \
+      -cpt 15
+fi
+
+4-2) After production finishes
+echo "=== PRODUCTION OUTPUTS ==="
+ls -lh md_DOL_rep3_7frag_015M.{gro,cpt,edr,xtc,log}
+
+echo
+echo "=== PRODUCTION COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  md_DOL_rep3_7frag_015M.log | tail -n 5
+
+echo
+echo "=== PRODUCTION WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  md_DOL_rep3_7frag_015M.log || true
+
+echo
+echo "=== TRAJECTORY VALIDATION ==="
+gmx check -f md_DOL_rep3_7frag_015M.xtc

@@ -1,0 +1,437 @@
+5FWJ apo–DOL replica 2
+
+
+— Create replica 2 directory
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected
+
+mkdir -p rep2
+cd rep2
+
+# Common starting structure from matched energy minimization
+cp -n ../em_DOL_7frag_matched.gro .
+
+# Corrected protein + DOL topology
+cp -n ../topol_5fwj_DOL_7frag_ions_015M.top .
+
+# Seven protein fragment topologies
+cp -n ../topol_7frag_neutral_Protein_chain_*.itp .
+
+# Protein and DOL positional restraints
+cp -n ../posre_7frag_neutral_Protein_chain_*.itp .
+cp -n ../posre_DOL_heavy.itp .
+
+# Ligand parameters
+cp -n ../dol.itp ../dol.prm .
+
+# Custom protein patch
+cp -n ../ff_NH2_proline_patch.itp .
+
+# CHARMM36 force field
+if [ ! -e charmm36-jul2022.ff ]; then
+    ln -s ../charmm36-jul2022.ff charmm36-jul2022.ff
+fi
+
+# NVT template and index
+cp -n ../nvt_DOL_rep1.mdp .
+cp -n ../nvt_DOL_rep1_fixed.ndx .
+
+echo "=== REPLICA 2 DIRECTORY ==="
+pwd
+
+echo
+echo "=== COPIED FILES ==="
+ls -lh
+
+— Verify starting files
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== REPLICA 2 STARTING FILES ==="
+
+ls -lh \
+  em_DOL_7frag_matched.gro \
+  nvt_DOL_rep1.mdp \
+  nvt_DOL_rep1_fixed.ndx \
+  topol_5fwj_DOL_7frag_ions_015M.top \
+  posre_DOL_heavy.itp
+
+echo
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+— Create NVT replica 2
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+src = Path("nvt_DOL_rep1.mdp")
+out = Path("nvt_DOL_rep2.mdp")
+
+if out.exists():
+    raise SystemExit("STOP: Replica 2 NVT MDP already exists.")
+
+text = src.read_text()
+
+# Change the initial velocity seed
+text, count = re.subn(
+    r"(?m)^(\s*gen_seed\s*=\s*)11111\b",
+    r"\g<1>22222",
+    text
+)
+
+assert count == 1, "Expected exactly one gen_seed assignment"
+
+assert re.search(r"(?m)^\s*gen_vel\s*=\s*yes\b", text)
+assert re.search(r"(?m)^\s*continuation\s*=\s*no\b", text)
+assert "Protein_DOL" in text
+assert "-DPOSRES -DPOSRES_LIG" in text
+
+out.write_text(text)
+
+print("=== REPLICA 2 NVT PREPARATION ===")
+print("Created:", out)
+print("Starting structure: matched EM")
+print("Velocity seed: 22222")
+print("Temperature: 300 K")
+print("Duration: 200 ps")
+print("Position restraints: enabled")
+print("Replica 1 files unchanged.")
+PY
+
+— Generate replica 2 NVT .tpr
+
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== REPLICA 2 NVT PREPROCESSING ==="
+
+if [ -e nvt_DOL_rep2_2025.tpr ]; then
+    echo "STOP: Replica 2 NVT TPR already exists."
+else
+    gmx grompp \
+      -f nvt_DOL_rep2.mdp \
+      -c em_DOL_7frag_matched.gro \
+      -r em_DOL_7frag_matched.gro \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -n nvt_DOL_rep1_fixed.ndx \
+      -o nvt_DOL_rep2_2025.tpr \
+      -po nvt_DOL_rep2_mdout.mdp
+fi
+
+— Run NVT replica 2 (GPU)
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+if [ ! -s nvt_DOL_rep2_2025.tpr ]; then
+    echo "STOP: Replica 2 NVT TPR missing."
+elif [ -e nvt_DOL_rep2_2025.log ] || \
+     [ -e nvt_DOL_rep2_2025.cpt ]; then
+    echo "STOP: Replica 2 NVT outputs already exist."
+else
+    gmx mdrun \
+      -deffnm nvt_DOL_rep2_2025 \
+      -v \
+      -ntmpi 1 \
+      -ntomp 20 \
+      -nb gpu \
+      -pme gpu \
+      -pin on
+fi
+
+ — Validate NVT replica 2
+
+echo "=== REPLICA 2 NVT OUTPUTS ==="
+
+ls -lh nvt_DOL_rep2_2025.gro \
+       nvt_DOL_rep2_2025.cpt \
+       nvt_DOL_rep2_2025.edr
+
+echo
+echo "=== NVT COMPLETION ==="
+
+grep -E 'Finished mdrun|Performance:' \
+  nvt_DOL_rep2_2025.log | tail -n 5
+
+echo
+echo "=== NVT WARNINGS ==="
+
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  nvt_DOL_rep2_2025.log || true
+
+echo
+echo "=== NVT TEMPERATURE ==="
+
+printf 'Temperature\n0\n' | \
+gmx energy \
+  -f nvt_DOL_rep2_2025.edr \
+  -o temperature_DOL_rep2.xvg
+
+
+3-1) Create replica 2 NPT .mdp
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+src = Path("../npt_DOL_rep1.mdp")
+out = Path("npt_DOL_rep2.mdp")
+
+if out.exists():
+    raise SystemExit("STOP: Replica 2 NPT MDP already exists.")
+
+text = src.read_text()
+text = text.replace("replica-1", "replica-2")
+
+settings = {}
+
+for line in text.splitlines():
+    s = line.split(";")[0].strip()
+    if "=" in s:
+        key, val = s.split("=", 1)
+        settings[key.strip().lower().replace("_", "-")] = val.strip()
+
+assert settings["continuation"].lower() == "yes"
+assert settings["gen-vel"].lower() == "no"
+assert settings["define"] == "-DPOSRES -DPOSRES_LIG"
+assert "Protein_DOL" in settings["tc-grps"]
+assert settings["pcoupl"].lower() == "c-rescale"
+assert settings["vdw-modifier"].lower() == "potential-switch"
+assert int(settings["nsteps"]) == 100000
+
+out.write_text(text)
+
+print("=== REPLICA 2 NPT PREPARATION ===")
+print("Created:", out)
+print("Duration: 200 ps")
+print("Temperature: 300 K")
+print("Pressure: 1 bar")
+print("Barostat: C-rescale")
+print("Position restraints: enabled")
+print("Continue from replica 2 NVT")
+print("No new velocities generated")
+PY
+
+3-2) Generate replica 2 NPT .tpr
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== REPLICA 2 NPT PREPROCESSING ==="
+
+if [ -e npt_DOL_rep2_2025.tpr ]; then
+    echo "STOP: Replica 2 NPT TPR already exists."
+else
+    gmx grompp \
+      -f npt_DOL_rep2.mdp \
+      -c nvt_DOL_rep2_2025.gro \
+      -t nvt_DOL_rep2_2025.cpt \
+      -r em_DOL_7frag_matched.gro \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -n nvt_DOL_rep1_fixed.ndx \
+      -o npt_DOL_rep2_2025.tpr \
+      -po npt_DOL_rep2_mdout.mdp
+fi
+
+3-3) Run replica 2 NPT — GPU
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+if [ ! -s npt_DOL_rep2_2025.tpr ]; then
+    echo "STOP: Replica 2 NPT TPR missing."
+elif [ -e npt_DOL_rep2_2025.log ] || \
+     [ -e npt_DOL_rep2_2025.cpt ]; then
+    echo "STOP: Existing NPT run detected."
+else
+    gmx mdrun \
+      -deffnm npt_DOL_rep2_2025 \
+      -v \
+      -ntmpi 1 \
+      -ntomp 20 \
+      -nb gpu \
+      -pme gpu \
+      -pin on
+fi
+
+
+3-4) After NPT finishes
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== NPT OUTPUTS ==="
+ls -lh npt_DOL_rep2_2025.gro \
+       npt_DOL_rep2_2025.cpt \
+       npt_DOL_rep2_2025.edr
+
+echo
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  npt_DOL_rep2_2025.log | tail -n 5
+
+echo
+echo "=== NPT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_DOL_rep2_2025.log || true
+
+echo
+echo "=== NPT THERMODYNAMICS ==="
+printf 'Temperature\nPressure\nDensity\n0\n' | \
+gmx energy \
+  -f npt_DOL_rep2_2025.edr \
+  -o npt_DOL_rep2_thermo.xvg
+
+4-1) Final NPT and production checks
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== NPT COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  npt_DOL_rep2_2025.log | tail -n 5
+
+echo
+echo "=== NPT WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  npt_DOL_rep2_2025.log || true
+
+echo
+echo "=== NPT OUTPUTS ==="
+ls -lh npt_DOL_rep2_2025.gro \
+       npt_DOL_rep2_2025.cpt \
+       npt_DOL_rep2_2025.edr
+
+
+prepare the production .mdp:
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+src = Path("../md_DOL_rep1.mdp")
+out = Path("md_DOL_rep2.mdp")
+
+if out.exists():
+    raise SystemExit("STOP: Production MDP already exists.")
+
+text = src.read_text()
+text = text.replace("replica-1", "replica-2")
+
+settings = {}
+
+for line in text.splitlines():
+    s = line.split(";")[0].strip()
+    if "=" in s:
+        key, value = s.split("=", 1)
+        settings[key.strip().lower().replace("_", "-")] = value.strip()
+
+assert settings["integrator"].lower() == "md"
+assert float(settings["dt"]) == 0.002
+assert int(settings["nsteps"]) == 30000000
+assert settings["continuation"].lower() == "yes"
+assert settings["gen-vel"].lower() == "no"
+assert not settings.get("define")
+assert "Protein_DOL" in settings["tc-grps"]
+assert settings["vdw-modifier"].lower() == "potential-switch"
+
+out.write_text(text)
+
+print("=== REPLICA 2 PRODUCTION PREPARATION ===")
+print("Created:", out)
+print("Duration: 60 ns")
+print("Starting from replica 2 NPT")
+print("Velocity generation: disabled")
+print("Position restraints: disabled")
+print("Replica 1 unchanged.")
+PY
+Check the production settings:
+
+echo "=== PRODUCTION SETTINGS ==="
+
+grep -Ei \
+'^[[:space:]]*(integrator|dt|nsteps|continuation|gen[-_]vel|define|tc-grps|pcoupl|tau-p|ref-p|constraints|rcoulomb|rvdw|vdw-modifier)[[:space:]]*=' \
+md_DOL_rep2.mdp
+
+4-2) Generate replica 2 production .tpr
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== GROMACS VERSION ==="
+gmx --version | grep 'GROMACS version'
+
+echo
+echo "=== PRODUCTION PREPROCESSING ==="
+
+if [ -e md_DOL_rep2_7frag_015M.tpr ]; then
+    echo "STOP: Production TPR already exists."
+else
+    gmx grompp \
+      -f md_DOL_rep2.mdp \
+      -c npt_DOL_rep2_2025.gro \
+      -t npt_DOL_rep2_2025.cpt \
+      -p topol_5fwj_DOL_7frag_ions_015M.top \
+      -n nvt_DOL_rep1_fixed.ndx \
+      -o md_DOL_rep2_7frag_015M.tpr \
+      -po md_DOL_rep2_mdout.mdp \
+      -pp md_DOL_rep2_processed.top
+fi
+
+Verify that positional restraints are disabled
+
+echo "=== PRODUCTION RESTRAINT CHECK ==="
+
+if grep -nEi \
+  '^[[:space:]]*\[[[:space:]]*position_restraints[[:space:]]*\]' \
+  md_DOL_rep2_processed.top; then
+    echo "STOP: Position restraints detected."
+else
+    echo "PASS: No position restraint sections detected."
+fi
+
+4-3) Start replica 2 — 60 ns production
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+if [ ! -s md_DOL_rep2_7frag_015M.tpr ]; then
+    echo "STOP: Production TPR missing."
+elif [ -e md_DOL_rep2_7frag_015M.log ] || \
+     [ -e md_DOL_rep2_7frag_015M.cpt ]; then
+    echo "STOP: Existing production run detected."
+else
+    gmx mdrun \
+      -deffnm md_DOL_rep2_7frag_015M \
+      -v \
+      -ntmpi 1 \
+      -ntomp 20 \
+      -nb gpu \
+      -pme gpu \
+      -pin on \
+      -cpt 15
+fi
+
+4-4) After production finishes — Final checks
+
+cd <MD_REVISION_ROOT>/5FWJ_apo_DOL_corrected/rep2
+
+echo "=== PRODUCTION OUTPUTS ==="
+ls -lh md_DOL_rep2_7frag_015M.{gro,cpt,edr,xtc,log}
+
+echo
+echo "=== PRODUCTION COMPLETION ==="
+grep -E 'Finished mdrun|Performance:' \
+  md_DOL_rep2_7frag_015M.log | tail -n 5
+
+echo
+echo "=== PRODUCTION WARNINGS ==="
+grep -Ei 'LINCS WARNING|Fatal error|constraint error' \
+  md_DOL_rep2_7frag_015M.log || true
+
+echo
+echo "=== TRAJECTORY VALIDATION ==="
+gmx check -f md_DOL_rep2_7frag_015M.xtc
