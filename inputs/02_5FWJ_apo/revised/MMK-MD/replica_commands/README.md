@@ -1,4 +1,4 @@
-# 5FWJ apo-derived–MMK: historical laboratory command records
+# 5FWJ apo-derived–MMK: replica command records
 
 This directory supplements the December 2026 revision archive with recovered laboratory command notes for all three replicas of the seven-fragment, metal-depleted 5FWJ apo-derived receptor–MMK system. The notes are historical command records, not validated executable workflows or runtime logs. They are preserved except for substitution of the local directory prefix with `<MD_REVISION_ROOT>`. No simulations or numerical analyses were rerun to prepare this archive.
 
