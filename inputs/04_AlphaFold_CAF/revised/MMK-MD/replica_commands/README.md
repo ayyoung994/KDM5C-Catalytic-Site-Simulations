@@ -1,4 +1,4 @@
-# CAF–MMK: historical laboratory command records
+# CAF–MMK: command records
 
 This directory supplements the December 2026 revision archive with recovered laboratory command notes for all three replicas of the custom AlphaFold-derived receptor (CAF)–MMK system. These are historical command notes, not validated executable scripts or runtime logs. The notes are preserved except for substitution of the local directory prefix with `<MD_REVISION_ROOT>`. No simulation or numerical analysis was rerun to prepare this archive.
 
