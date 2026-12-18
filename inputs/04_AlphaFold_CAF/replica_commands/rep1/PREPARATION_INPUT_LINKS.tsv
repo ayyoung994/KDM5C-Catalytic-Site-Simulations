@@ -1,8 +1,0 @@
-Stage	Role	Recorded_filename	Previously_verified_archive_path	Status
-ion_preprocessing	MDP	ions.mdp	inputs/04_AlphaFold_CAF/revised/MMK-MD/mdp/ions.mdp	MATCH_PATH_ONLY
-ion_preprocessing	Coordinates	solv.gro	inputs/04_AlphaFold_CAF/revised/MMK-MD/structures/solv.gro	MATCH_PATH_ONLY
-ion_preprocessing	Topology	topol_CAF_015M.top	inputs/04_AlphaFold_CAF/revised/MMK-MD/topology/topol_CAF_015M.top	MATCH_PATH_ONLY
-energy_minimization	MDP	em.mdp	inputs/04_AlphaFold_CAF/revised/MMK-MD/mdp/em.mdp	MATCH_PATH_ONLY
-energy_minimization	Coordinates	solv_ions_CAF_015M.gro	inputs/04_AlphaFold_CAF/revised/MMK-MD/structures/solv_ions_CAF_015M.gro	MATCH_PATH_ONLY
-energy_minimization	Topology	topol_CAF_015M_IONIZED.top	inputs/04_AlphaFold_CAF/revised/MMK-MD/topology/topol_CAF_015M_IONIZED.top	MATCH_PATH_ONLY
-energy_minimization	Processed_MDP	mdout_CAF_015M.mdp	inputs/04_AlphaFold_CAF/revised/MMK-MD/mdp/mdout_CAF_015M.mdp	MATCH_PATH_ONLY
